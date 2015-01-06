@@ -1,1 +1,21 @@
-WIP
+This page explains what DOMPurify is meant for, what it protects against and what it cannot (yet) cover.
+
+## Overall Goals
+
+* **Be simple:** Take a string as parameter, remove anything in there that can cause XSS, return that sanitized string for safe usage.
+* **Be tolerant:** Many existing XSS filters are successful in preventing XSS but remove too much harmless markup. DOMPurify has the goal to allow as much as possible and slice out only what is capable of executing JavaScript (including JScript, VBScript, Flash, other plugin code).
+* **Be compatible:** DOMPurify aims to be as compatible as possible while still meeting the first two goals. Currently, DOMPurify is compatible with all modern browsers including MSIE9. DOMPurify does not support MSIE8 or older and will degrade as gracefully as possible.
+ * In MSIE8, DOMPurify will try to user Microsoft's `toSafeHTML()` method to produce sanitized HTML strings. In MSIE7 and older, DOMPurify will do nothing and degrade silently.
+* **Be fast:** DOMPurify aims to show good performance but never prioritize performance over security or compatibility.
+* **Be open and logical:** DOMPurify will have as few lines of browser-specific witch-craft as possible. Pull requests are very welcome but will always be reviewed thoroughly and might be rejected.
+
+## Security Goals
+
+* **Prevent XSS Attacks:** DOMPurify is built to prevent XSS attacks from happening whenever you deal with user-controlled HTML in the browser. There's great server-side XSS filters too but DOMPurify is meant to be used when those are not reliable, not available or otherwise not an option. If you find a way to sneak in JavaScript or similar (JScript, VBScript, Flash and other plugin code) please let us know, that's a bug and a bypass!
+* **Prevent DOM Clobbering Attacks:** DOMPurify also aims to prevent DOM Clobbering Attacks. That means, if someone tries to mess up your DOM by for example using `<img src=x name=getElementById>` with user controlled HTML to overwrite your precious `document.getElementById()` method, DOMPurify will prevent that. If you find a way where this is still possible please let us know, that's a bug and a bypass! 
+
+## Non-Goals
+
+* DOMPurify will **NOT** protect against CSS-based XSS attacks that work in ancient IE browsers or similarly ancient IE document modes. If you want to prevent attacks using `@import` in `<style>` or `x:expression(alert(1))` in `<style>` or `style` attributes, please remove them from the white-list using the config options!
+* DOMPurify will **NOT** protect you against HTTP leaks, meaning HTML that somehow requests external resources. There is too many ways of doing that and our tests showed that it cannot be done reliably. There is however plans to create a plugin that might get close to be able to do that.
+* DOMPurify will **NOT** protect your from anything just so. You have to feed it a string (or document) and will get a string (or document if you specified that via config option). That string (or document) will then be clean and safe according to the goals mentioned above. Just including DOMPurify in your website or project will not do anything, you have to actually call it and work with it.
