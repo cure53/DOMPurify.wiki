@@ -16,6 +16,10 @@ This page explains what DOMPurify is meant for, what it protects against and wha
 
 ## Non-Goals
 
-* DOMPurify will **NOT** protect against CSS-based XSS attacks that work in ancient IE browsers or similarly ancient IE document modes. If you want to prevent attacks using `@import` in `<style>` or `x:expression(alert(1))` in `<style>` or `style` attributes, please remove them from the white-list using the config options!
+* DOMPurify will **NOT** protect against CSS-based XSS attacks that work in ancient IE/Mozilla/Opera browsers or similarly ancient IE document modes. If you want to prevent attacks using `@import` in `<style>` or `x:expression(alert(1))` in `<style>` or `style` attributes, please remove them from the white-list using the config options! As a matter of fact, DOMPurify will not even work in the modes and browsers where those attacks are possible as they are considered legacy and should not be used.
 * DOMPurify will **NOT** protect you against HTTP leaks, meaning HTML that somehow requests external resources. There is too many ways of doing that and our tests showed that it cannot be done reliably. There is however plans to create a plugin that might get close to be able to do that.
 * DOMPurify will **NOT** protect your from anything just so. You have to feed it a string (or document) and will get a string (or document if you specified that via config option). That string (or document) will then be clean and safe according to the goals mentioned above. Just including DOMPurify in your website or project will not do anything, you have to actually call it and work with it.
+
+## Will DOMPurify help in my specific case?
+
+We don't know that. But we are usually quite nice and you can just file a ticket and ask us :) Better ask and be sure than guess and be vulnerable.
