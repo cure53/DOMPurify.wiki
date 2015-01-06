@@ -6,6 +6,7 @@ This page explains what DOMPurify is meant for, what it protects against and wha
 * **Be tolerant:** Many existing XSS filters are successful in preventing XSS but remove too much harmless markup. DOMPurify has the goal to allow as much as possible and slice out only what is capable of executing JavaScript (including JScript, VBScript, Flash, other plugin code).
 * **Be compatible:** DOMPurify aims to be as compatible as possible while still meeting the first two goals. Currently, DOMPurify is compatible with all modern browsers including MSIE9. DOMPurify does not support MSIE8 or older and will degrade as gracefully as possible.
  * In MSIE8, DOMPurify will try to user Microsoft's `toStaticHTML()` method to produce sanitized HTML strings. In MSIE7 and older, DOMPurify will do nothing and degrade silently. See also: [toStatisHTML](http://msdn.microsoft.com/en-us/library/ie/cc848922%28v=vs.85%29.aspx)
+ * That means, that DOMPurify is technically compatible with MSIE8 but we cannot make **any** guarantees about the output being secure or not.   
 * **Be fast:** DOMPurify aims to show good performance but never prioritize performance over security or compatibility.
 * **Be open and logical:** DOMPurify will have as few lines of browser-specific witch-craft as possible. Pull requests are very welcome but will always be reviewed thoroughly and might be rejected.
 
