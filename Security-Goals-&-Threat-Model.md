@@ -8,7 +8,7 @@ This page explains what DOMPurify is meant for, what it protects against and wha
  * In MSIE9 and 8, DOMPurify will try to user Microsoft's `toStaticHTML()` method to produce sanitized HTML strings. In MSIE7 and older, DOMPurify will do nothing and degrade silently. See also: [toStaticHTML](http://msdn.microsoft.com/en-us/library/ie/cc848922%28v=vs.85%29.aspx)
  * That means, that DOMPurify is technically compatible with MSIE8 but we cannot make **any** guarantees about the output being secure or not.   
  * In MSIE7 or even 6, you have other problems than XSS. Believe us. 
-* **Be fast:** DOMPurify aims to show good performance but never prioritize performance over security or compatibility.
+* **Be fast:** DOMPurify aims to show good performance but we will never prioritize performance over security or compatibility.
 * **Be open and logical:** DOMPurify will have as few lines of browser-specific witch-craft as possible. Pull requests are very welcome but will always be reviewed thoroughly and might be rejected.
 
 ## Security Goals
