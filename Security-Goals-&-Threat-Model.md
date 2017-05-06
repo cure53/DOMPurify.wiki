@@ -26,7 +26,8 @@ This page explains what DOMPurify is meant for, what it protects against and wha
  * `Edit Oct. 2015` We do provide a demo hook that attempts to proxy all HTTP leaks: [source code](https://github.com/cure53/DOMPurify/blob/master/demos/hooks-proxy-demo.html)
 * DOMPurify will **NOT** protect your from anything just so. You have to actively feed it a string (or document) and will get a string (or document if you specified that via configuration flag). That result will then be clean and safe according to the goals mentioned above. Just including DOMPurify in your website or project will not do anything, you have to actually call it and work with it.
 * DOMPurify will **NOT** prevent you from XSS caused by crazy library features as for example AngularJS has. We implemented a protective coat to protect against jQuery-XSS but cannot cover all other libraries. If you are using a library that has crazy XSS vulnerabilities or you are not sure if that is the case please talk to us. See also: [JSMVCOMFG](http://www.slideshare.net/x00mario/jsmvcomfg-to-sternly-look-at-javascript-mvc-and-templating-frameworks), [mustache-security](https://code.google.com/p/mustache-security/), [jPurify](https://github.com/cure53/jPurify)
- * `Edit Oct. 2015` We provide a configuration flag called `SAFE_FOR_TEMPLATES` now. It aggressively scrubs `{{` and `<%` expressions.
+  * `Edit Oct. 2015` We provide a configuration flag called `SAFE_FOR_TEMPLATES` now. It aggressively scrubs `{{` and `<%` expressions.
+  * `Edit May 2017` We are aware that there is crazy client-side frameworks that enable JavaScript execution from attributes where this should really not happen. We cannot and will not protect against these edge cases but we are happy to help evaluating together with you and check if you are affected and what to be done if so. Please send a ticket our way if you aren't 100% sure. 
 
 ## Will DOMPurify help in my specific case?
 
