@@ -1,7 +1,7 @@
 # Default whitelists/blacklists
 
 DOMPurify default behaviour will allow a whitelist of *tags* and *attributes* inside the input.
-* check the list in *src/tags.js* and *src/attrs.js*
+* check the lists in [*src/tags.js*](https://github.com/cure53/DOMPurify/blob/1.0.8/src/tags.js) and [*src/attrs.js*](https://github.com/cure53/DOMPurify/blob/1.0.8/src/attrs.js)
 * what's not in the whitelist is implicitly removed
 
 ## Explicit blacklist
