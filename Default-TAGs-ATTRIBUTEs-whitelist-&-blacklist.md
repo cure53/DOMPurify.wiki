@@ -9,7 +9,7 @@ DOMPurify default behaviour will allow a whitelist of *tags* and *attributes* in
 If desired, *tag* or *attribute* can be explicitly blacklisted specifying `FORBID_TAGS`/`FORBIT_ATTR` in the sanitizing config. [By default they are empty](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L238 "v1.0.8"), hence not considered.
 
 ## Implicit blacklist
-The following is the list of defaults that will be **not allowed** by default:
+The following are the lists of defaults that will **not be allowed** by DOMPurify sanitizing:
 
 ### HTML Tags
 
