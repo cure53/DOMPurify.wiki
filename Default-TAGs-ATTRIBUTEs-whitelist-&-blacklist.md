@@ -91,6 +91,7 @@ The following are the lists of defaults that will **not be allowed** by DOMPurif
 * *[this list may be incomplete]*
 
 **Note:** attributes are blacklisted regardless of their value.
+
 **Note:** `data-*`/`aria-*` attributes [are allowed by default](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L242) and controlled by specifying `ALLOW_DATA_ATTR`/`ALLOW_ARIA_ATTR`
 
 ### SVG Tags
