@@ -1,3 +1,5 @@
+(**Note:** the following information refer to the [version 1.0.8](https://github.com/cure53/DOMPurify/tree/1.0.8) of the library)
+
 # Default whitelists/blacklists
 
 DOMPurify default behaviour will allow a whitelist of *tags* and *attributes* inside the input.
