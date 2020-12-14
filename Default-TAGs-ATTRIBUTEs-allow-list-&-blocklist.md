@@ -1,18 +1,18 @@
 (**Note:** the following information refer to the [version 1.0.8](https://github.com/cure53/DOMPurify/tree/1.0.8) of the library)
 
-# Default whitelists/blacklists
+# Default allow-lists/blocklists
 
-DOMPurify default behaviour will allow a whitelist of *tags* and *attributes* inside the input.
+DOMPurify default behavior will permit an allow-list of *tags* and *attributes* inside the input.
 * check the lists in [*src/tags.js*](https://github.com/cure53/DOMPurify/blob/1.0.8/src/tags.js) and [*src/attrs.js*](https://github.com/cure53/DOMPurify/blob/1.0.8/src/attrs.js)
-* what's not in the whitelist is implicitly removed
+* what's not in the allow-list is implicitly removed
 
-## Explicit blacklist
+## Explicit blocklist
 
-If desired, *tag* or *attribute* can be explicitly blacklisted specifying `FORBID_TAGS`/`FORBIT_ATTR` in the sanitizing config. [By default they are empty](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L238 "v1.0.8"), hence not considered.
+If desired, *tag* or *attribute* can be explicitly blocklisted specifying `FORBID_TAGS`/`FORBIT_ATTR` in the sanitizing config. [By default they are empty](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L238 "v1.0.8"), hence not considered.
 
-**Note:** [blacklists always win over whitelists. What's not specified in the whitelists is being removed by default](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L541).
+**Note:** [blocklists always win over allow-lists. What's not specified in the allow-lists is being removed by default](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L541).
 
-## Implicit blacklist
+## Implicit blocklist
 The following are the lists of defaults that will **not be allowed** by DOMPurify sanitizing:
 
 ### HTML Tags
@@ -94,7 +94,7 @@ The following are the lists of defaults that will **not be allowed** by DOMPurif
 * `wrap`
 * *[this list may be incomplete]*
 
-**Note:** attributes are blacklisted regardless of their value.
+**Note:** attributes are blocklisted regardless of their value.
 
 **Note:** `data-*`/`aria-*` attributes [are allowed by default](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L242) and controlled by specifying `ALLOW_DATA_ATTR`/`ALLOW_ARIA_ATTR`
 
@@ -104,12 +104,12 @@ The following are the lists of defaults that will **not be allowed** by DOMPurif
 ### SVG Attributes
 * *[TBA]*
 
-**Note:** attributes are blacklisted regardless of their value.
+**Note:** attributes are blocklisted regardless of their value.
 
 ### svgFilters Attributes
 * *[TBA]*
 
-**Note:** attributes are blacklisted regardless of their value.
+**Note:** attributes are blocklisted regardless of their value.
 
 ### mathMl Tags
 * *[TBA]*
@@ -117,9 +117,9 @@ The following are the lists of defaults that will **not be allowed** by DOMPurif
 ### mathMl Attributes
 * *[TBA]*
 
-**Note:** attributes are blacklisted regardless of their value.
+**Note:** attributes are blocklisted regardless of their value.
 
 ### XML Attributes
 * *[TBA]*
 
-**Note:** attributes are blacklisted regardless of their value.
+**Note:** attributes are blocklisted regardless of their value.
