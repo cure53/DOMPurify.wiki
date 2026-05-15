@@ -1,125 +1,99 @@
-(**Note:** the following information refer to the [version 1.0.8](https://github.com/cure53/DOMPurify/tree/1.0.8) of the library)
+# Default TAGs ATTRIBUTEs allow list & blocklist
 
-# Default allow-lists/blocklists
+> **The authoritative current lists live in source.** This page exists to
+> orient you, not to enumerate. The static enumeration that used to live here
+> referenced DOMPurify v1.0.8 (from 2020) and has not been kept in sync with
+> the library.
 
-DOMPurify default behavior will permit an allow-list of *tags* and *attributes* inside the input.
-* check the lists in [*src/tags.js*](https://github.com/cure53/DOMPurify/blob/1.0.8/src/tags.js) and [*src/attrs.js*](https://github.com/cure53/DOMPurify/blob/1.0.8/src/attrs.js)
-* what's not in the allow-list is implicitly removed
+## Where to look
 
-## Explicit blocklist
+| What | File on `main` |
+| --- | --- |
+| HTML allowed tags | [`src/tags.ts`](https://github.com/cure53/DOMPurify/blob/main/src/tags.ts) → `html` |
+| SVG allowed tags | [`src/tags.ts`](https://github.com/cure53/DOMPurify/blob/main/src/tags.ts) → `svg` |
+| SVG filters allowed tags | [`src/tags.ts`](https://github.com/cure53/DOMPurify/blob/main/src/tags.ts) → `svgFilters` |
+| SVG disallowed tags | [`src/tags.ts`](https://github.com/cure53/DOMPurify/blob/main/src/tags.ts) → `svgDisallowed` |
+| MathML allowed tags | [`src/tags.ts`](https://github.com/cure53/DOMPurify/blob/main/src/tags.ts) → `mathMl` |
+| MathML disallowed tags | [`src/tags.ts`](https://github.com/cure53/DOMPurify/blob/main/src/tags.ts) → `mathMlDisallowed` |
+| HTML allowed attributes | [`src/attrs.ts`](https://github.com/cure53/DOMPurify/blob/main/src/attrs.ts) → `html` |
+| SVG allowed attributes | [`src/attrs.ts`](https://github.com/cure53/DOMPurify/blob/main/src/attrs.ts) → `svg` |
+| MathML allowed attributes | [`src/attrs.ts`](https://github.com/cure53/DOMPurify/blob/main/src/attrs.ts) → `mathMl` |
+| XML allowed attributes | [`src/attrs.ts`](https://github.com/cure53/DOMPurify/blob/main/src/attrs.ts) → `xml` |
 
-If desired, *tag* or *attribute* can be explicitly blocklisted specifying `FORBID_TAGS`/`FORBIT_ATTR` in the sanitizing config. [By default they are empty](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L238 "v1.0.8"), hence not considered.
+The arrays are `freeze()`d at module load to prevent mutation by the host
+environment.
 
-**Note:** [blocklists always win over allow-lists. What's not specified in the allow-lists is being removed by default](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L541).
+## How DOMPurify uses these lists
 
-## Implicit blocklist
-The following are the lists of defaults that will **not be allowed** by DOMPurify sanitizing:
+DOMPurify's default behaviour permits the allow-listed tags and attributes
+inside the input. Anything not on the allow-list is implicitly removed.
 
-### HTML Tags
+```text
+input HTML  →  parse  →  walk DOM  →  for each node:
+                                        - if tag not in allow-list → remove
+                                        - for each attribute:
+                                            - if attr not in allow-list → remove
+                                            - if attr value matches a known
+                                              dangerous pattern → remove
+                                      →  serialize back
+```
 
-(compare [HTML5 tutorials - All HTML5 Tags](https://www.html-5-tutorial.com/all-html-tags.htm) with [TAGS](https://github.com/cure53/DOMPurify/blob/1.0.8/src/tags.js))
+## Explicit blocklist (`FORBID_TAGS` / `FORBID_ATTR`)
 
-* `applet`
-* `base`
-* `basefont`
-* `command`
-* `embed`
-* `frame`
-* `frameset`
-* `iframe`
-* `keygen`
-* `link`
-* `meta`
-* `noframes`
-* `noscript`
-* `object`
-* `param`
-* `script`
-* `title`
-* *[this list may be incomplete]*
+Tags and attributes can be explicitly forbidden via the `FORBID_TAGS` and
+`FORBID_ATTR` config options. **These blocklists are empty by default** —
+they are additions you make on top of the implicit "anything not on the
+allow-list is removed" behaviour.
 
-### HTML Attributes
+```js
+DOMPurify.sanitize(dirty, {
+  FORBID_TAGS: ['style'],
+  FORBID_ATTR: ['class', 'id']
+});
+```
 
-(compare [MDN HTML attribute reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Attributes) with [ATTRS](https://github.com/cure53/DOMPurify/blob/1.0.8/src/attrs.js))
+**Blocklists always win over allow-lists.** If a tag or attribute appears in
+both, the blocklist wins.
 
-* `accept-charset`
-* `accesskey`
-* `allow`
-* `async`
-* `autocapitalize`
-* `autofocus`
-* `autoplay`
-* `buffered`
-* `challenge`
-* `charset`
-* `code`
-* `codebase`
-* `content`
-* `contenteditable`
-* `contextmenu`
-* `codebase`
-* `content`
-* `contenteditable`
-* `contextmenu`
-* `controls`
-* `data`
-* `decoding`
-* `defer`
-* `dirname`
-* `draggable`
-* `dropzone`
-* `form`
-* `formaction`
-* `http-equiv`
-* `icon`
-* `importance`
-* `itemprop`
-* `keytype`
-* `kind`
-* `language`
-* `lazyload`
-* `manifest`
-* `minlength`
-* `muted`
-* `ping`
-* `sandbox`
-* `scoped`
-* `slot`
-* `spellcheck`
-* `srcdoc`
-* `srclang`
-* `start`
-* `target`
-* `translate`
-* `wrap`
-* *[this list may be incomplete]*
+## Data and ARIA attributes
 
-**Note:** attributes are blocklisted regardless of their value.
+`data-*` and `aria-*` attributes are allowed by default and are controlled
+by the `ALLOW_DATA_ATTR` and `ALLOW_ARIA_ATTR` config options
+(both default to `true`).
 
-**Note:** `data-*`/`aria-*` attributes [are allowed by default](https://github.com/cure53/DOMPurify/blob/1.0.8/src/purify.js#L242) and controlled by specifying `ALLOW_DATA_ATTR`/`ALLOW_ARIA_ATTR`
+## What's not enumerated on this page (and why)
 
-### SVG Tags
-* *[TBA]*
+Earlier versions of this page tried to enumerate the SVG, mathML, svgFilters,
+and XML lists in markdown. That enumeration drifted out of sync with the
+source within months of being written, and the placeholder `[TBA]` entries
+have been there for years. Rather than keep a perpetually-stale duplicate, we
+link directly to the source.
 
-### SVG Attributes
-* *[TBA]*
+If you need a snapshot of these lists for a specific release, the released
+tag on GitHub is the authoritative reference:
 
-**Note:** attributes are blocklisted regardless of their value.
+```
+https://github.com/cure53/DOMPurify/blob/<version>/src/tags.ts
+https://github.com/cure53/DOMPurify/blob/<version>/src/attrs.ts
+```
 
-### svgFilters Attributes
-* *[TBA]*
+(For example, [`3.4.3/src/tags.ts`](https://github.com/cure53/DOMPurify/blob/3.4.3/src/tags.ts).)
 
-**Note:** attributes are blocklisted regardless of their value.
+## Customising the lists at runtime
 
-### mathMl Tags
-* *[TBA]*
+Most consumers should not need to edit the defaults. If you do:
 
-### mathMl Attributes
-* *[TBA]*
+| Config option | Effect |
+| --- | --- |
+| `ALLOWED_TAGS: [...]` | **Replace** the allow-list (use sparingly; you take responsibility for the consequences) |
+| `ADD_TAGS: [...]` | **Extend** the allow-list with additional tags |
+| `FORBID_TAGS: [...]` | Forbid specific tags even if they would otherwise be allowed |
+| `ALLOWED_ATTR: [...]` | **Replace** the attribute allow-list |
+| `ADD_ATTR: [...]` | **Extend** the attribute allow-list |
+| `FORBID_ATTR: [...]` | Forbid specific attributes |
+| `ALLOW_DATA_ATTR: false` | Disallow `data-*` attributes |
+| `ALLOW_ARIA_ATTR: false` | Disallow `aria-*` attributes |
 
-**Note:** attributes are blocklisted regardless of their value.
-
-### XML Attributes
-* *[TBA]*
-
-**Note:** attributes are blocklisted regardless of their value.
+For the full configuration reference, see the
+[main README](https://github.com/cure53/DOMPurify#what-is-supported)
+and the [`Config` interface in `src/config.ts`](https://github.com/cure53/DOMPurify/blob/main/src/config.ts).
