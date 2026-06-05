@@ -1,18 +1,18 @@
 # Attack Classes & Bypass History
 
-This page documents recurring attack classes that DOMPurify and other DOM-based HTML sanitizers have had to withstand: HTML parser mutation, namespace confusion, rawtext breakouts, nesting-based mXSS, DOM clobbering, prototype pollution, template-expression reassembly, engine-deferred DOM mutation, and configuration foot-guns.
+This page documents recurring attack classes that DOMPurify and other DOM-based HTML sanitizers have had to withstand: HTML parser mutation, namespace confusion, rawtext breakouts, depth-limit flattening, nesting-based mXSS, DOM clobbering, prototype pollution, template-expression reassembly, engine-deferred DOM mutation, and configuration foot-guns.
 
-The examples below are defensive test vectors. They are drawn from DOMPurify’s regression tests, configuration tests, fuzzing work, public advisories, and historical sanitizer research. Not every example is itself a complete historical bypass; some are reduced representatives of a bug class, some pin expected behavior, and some demonstrate unsafe application use.
+The examples below are defensive test vectors. They are drawn from DOMPurify's regression tests, configuration tests, fuzzing work, public advisories, and historical sanitizer research. Not every example is itself a complete historical bypass. Some are reduced representatives of a bug class, some pin expected behavior, and some demonstrate unsafe application use.
 
 The purpose of this page is defensive: to help developers understand why these inputs are dangerous, where they bite, and how to test and configure a sanitizer so the relevant classes stay closed.
 
-> These are historical or representative classes documented for defensive testing and education. Treat payloads as regression inputs for your own pipeline. If you find a working bypass against a supported DOMPurify release, report it privately through the project’s security process.
+> These are historical or representative classes documented for defensive testing and education. Treat payloads as regression inputs for your own pipeline. If you find a working bypass against a supported DOMPurify release, report it privately through the project's security process.
 
 ---
 
 ## 1. The first rule: sanitized output is context-bound
 
-A sanitizer does not produce “safe bytes” for every possible sink. It produces output that is safe only for the parsing context it was designed and tested for.
+A sanitizer does not produce safe bytes for every possible sink. It produces output that is safe only for the parsing context it was designed and tested for.
 
 Typical safe contract:
 
@@ -31,7 +31,7 @@ templateEngine.render(clean);         // Second interpreter after HTML
 someLibrary.html(clean);              // Library may mutate or reparse
 ```
 
-DOMPurify’s own tests check multiple reinsertion paths, including native `innerHTML`, jQuery `.html()`, and `document.write()` into an iframe. That is not accidental: XSS bugs often live in the gap between the tree the sanitizer inspected and the tree the final sink builds.
+DOMPurify's own tests check multiple reinsertion paths, including native `innerHTML`, jQuery `.html()`, and `document.write()` into an iframe. That is not accidental: XSS bugs often live in the gap between the tree the sanitizer inspected and the tree the final sink builds.
 
 **Rule:** sanitize for the exact sink you use, insert without post-processing, and test the live DOM after insertion, not just the returned string.
 
@@ -47,7 +47,7 @@ Representative shape:
 <svg></p><style><a id="</style><img src=x onerror=alert(1)>"></svg>
 ```
 
-The sanitizer may inspect a DOM where the dangerous `<img>` is inert, misplaced, or hidden inside foreign-content parsing. After serialization and reinsertion, the browser’s HTML parser may repair the markup differently and materialize an active HTML element.
+The sanitizer may inspect a DOM where the dangerous `<img>` is inert, misplaced, or hidden inside foreign-content parsing. After serialization and reinsertion, the browser's HTML parser may repair the markup differently and materialize an active HTML element.
 
 This is why string comparisons are weak tests:
 
@@ -120,7 +120,7 @@ Payload shape:
 </svg>
 ```
 
-A sanitizer must not rely on “we are inside SVG/MathML, therefore descendants are foreign and inert”. Integration points deliberately switch interpretation.
+A sanitizer must not rely on "we are inside SVG/MathML, therefore descendants are foreign and inert". Integration points deliberately switch interpretation.
 
 **Defensive invariant:** integration-point descendants must be walked and filtered as active HTML-capable content.
 
@@ -164,14 +164,9 @@ Server-side parsing adds another wrinkle. In scripting-disabled or server-side D
 
 ## 6. Depth-limit flattening: when source nesting stops meaning ancestry
 
-Deep nesting is not only an availability problem. It can become a security
-problem when the parser stops preserving the apparent ancestry from the source
-text.
+Deep nesting is not only an availability problem. It can become a security problem when the parser stops preserving the apparent ancestry from the source text.
 
-Browsers and DOM implementations have practical nesting limits. Once such a
-limit is reached, the parser may continue accepting input, but it no longer
-keeps adding descendants below the deepest node. Instead, later nodes can be
-flattened into sibling positions.
+Browsers and DOM implementations have practical nesting limits. Once such a limit is reached, the parser may continue accepting input, but it no longer keeps adding descendants below the deepest node. Instead, later nodes can be flattened into sibling positions.
 
 Reduced shape:
 
@@ -184,11 +179,7 @@ Reduced shape:
           <img src=x onerror=alert(1)>
 ```
 
-The exact threshold is implementation-dependent and should not be treated as a
-portable security boundary. Public browser behavior has been discussed around
-512 nested nodes, while sanitizer regression suites should also include larger
-stress thresholds, such as 8192 nested nodes, to catch parser, sanitizer, and
-runtime differences.
+The exact threshold is implementation-dependent and should not be treated as a portable security boundary. Public browser behavior has been discussed around 512 nested nodes, while sanitizer regression suites should also include larger stress thresholds, such as 8192 nested nodes, to catch parser, sanitizer, and runtime differences.
 
 The dangerous property is this:
 
@@ -196,13 +187,9 @@ The dangerous property is this:
 Source nesting != final DOM ancestry
 ```
 
-This matters especially for sanitizers because they do not sanitize source text.
-They sanitize the DOM tree produced by the parser. If extreme nesting causes
-flattening before, during, or after sanitizer-relevant tree construction, then
-the sanitizer must still make a safe decision about the resulting tree.
+This matters especially for sanitizers because they do not sanitize source text. They sanitize the DOM tree produced by the parser. If extreme nesting causes flattening before, during, or after sanitizer-relevant tree construction, then the sanitizer must still make a safe decision about the resulting tree.
 
-A depth-limit regression test should therefore not merely check that sanitization
-finishes. It should check that the final inserted DOM is still inert.
+A depth-limit regression test should therefore not merely check that sanitization finishes. It should check that the final inserted DOM is still inert.
 
 ```js
 function nest(tag, depth, inner) {
@@ -224,17 +211,13 @@ console.assert(!container.querySelector('[onerror],[onload],[onclick],[onfocus]'
 console.assert(!container.querySelector('script'));
 ```
 
-**Defensive invariant:** depth-limit behavior must not create active nodes,
-executable attributes, unsafe URLs, or namespace surprises in the final inserted
-DOM. Test both known browser thresholds and deliberately oversized inputs.
+**Defensive invariant:** depth-limit behavior must not create active nodes, executable attributes, unsafe URLs, or namespace surprises in the final inserted DOM. Test both known browser thresholds and deliberately oversized inputs.
 
 ---
 
 ## 7. Nesting-based mXSS: mutation chains after flattening and repair
 
-Nesting-based mXSS is the exploit class built on top of depth-limit behavior,
-foreign-content parsing, and parser repair. It is distinct from the depth limit
-itself.
+Nesting-based mXSS is the exploit class built on top of depth-limit behavior, foreign-content parsing, and parser repair. It is distinct from the depth limit itself.
 
 The relevant pattern is:
 
@@ -244,8 +227,7 @@ The relevant pattern is:
 4. DOMPurify walks and sanitizes the DOM it received.
 5. The sanitized DOM is serialized back to HTML.
 6. The application reparses the sanitized string.
-7. The second parse produces a different tree, potentially with active HTML
-   nodes or executable attributes.
+7. The second parse produces a different tree, potentially with active HTML nodes or executable attributes.
 
 Representative shape:
 
@@ -259,26 +241,16 @@ Representative shape:
             <img src=x onerror=alert(1)>
 ```
 
-The interesting part is not the exact tags. The interesting part is the chain of
-parser behaviors:
+The interesting part is not the exact tags. The interesting part is the chain of parser behaviors:
 
-- **depth-limit flattening**, where deeply nested descendants are lifted into
-  shallower positions;
-- **namespace-preserving mutation**, where a node is structurally moved but still
-  carries namespace consequences from where it was first parsed;
-- **foreign-content interaction**, where SVG or MathML parsing meets HTML parser
-  repair;
-- **table, caption, and form repair**, where the stack of open elements is
-  changed in ways that do not match source-text intuition;
-- **serialization instability**, where the sanitized DOM stringifies into markup
-  that parses differently the next time;
-- **second-order or third-order mutation**, where parse → sanitize → serialize →
-  parse still does not expose the final tree soon enough.
+- **depth-limit flattening**, where deeply nested descendants are lifted into shallower positions;
+- **namespace-preserving mutation**, where a node is structurally moved but still carries namespace consequences from where it was first parsed;
+- **foreign-content interaction**, where SVG or MathML parsing meets HTML parser repair;
+- **table, caption, and form repair**, where the stack of open elements is changed in ways that do not match source-text intuition;
+- **serialization instability**, where the sanitized DOM stringifies into markup that parses differently the next time;
+- **second-order or third-order mutation**, where parse, sanitize, serialize, and parse again still does not expose the final tree soon enough.
 
-Kevin Mizu’s DOMPurify research is useful here because it does not treat nesting
-as a simple “too deep” input. The important observation is that flattening can
-happen at a time that leaves behind an invalid or surprising DOM tree. Once that
-tree is serialized and parsed again, the browser may repair it into a new shape.
+Kevin Mizu's DOMPurify research is useful here because it does not treat nesting as a simple "too deep" input. The important observation is that flattening can happen at a time that leaves behind an invalid or surprising DOM tree. Once that tree is serialized and parsed again, the browser may repair it into a new shape.
 
 Bad test:
 
@@ -316,25 +288,139 @@ console.assert(!second.querySelector('[onerror],[onload],[onclick],[onfocus]'));
 console.assert(!second.querySelector('script'));
 ```
 
-For this class, single-pass DOM inspection is not enough. The sanitizer must be
-safe across the lifecycle the application actually uses:
+For this class, single-pass DOM inspection is not enough. The sanitizer must be safe across the lifecycle the application actually uses:
 
 ```text
-parse → sanitize → serialize → insert → parse again
+parse -> sanitize -> serialize -> insert -> parse again
 ```
 
-**Defensive invariant:** sanitized output must remain safe after flattening,
-parser repair, serialization, and reparsing. Nesting-based mXSS tests should
-combine deep nesting with SVG/MathML, table/caption/form repair, and at least one
-full reparse of the sanitized output.
+**Defensive invariant:** sanitized output must remain safe after flattening, parser repair, serialization, and reparsing. Nesting-based mXSS tests should combine deep nesting with SVG/MathML, table/caption/form repair, and at least one full reparse of the sanitized output.
 
 ---
 
-## 8. Foster parenting and parser repair
+## 8. Where DOM-only sanitization is not enough
 
-Foster parenting is a specific HTML parser repair rule, mostly relevant around
-tables. It overlaps with nesting-based mXSS, but it should not be merged with
-depth-limit flattening.
+DOMPurify is a DOM-based sanitizer, but some attack classes cannot be fixed by a DOM walk alone.
+
+That sounds uncomfortable, but it follows from the sanitizer's own trust boundary:
+
+```text
+source string -> browser parser -> DOM tree -> sanitizer walk -> serialization
+```
+
+The sanitizer does not receive the parser's token stream. It receives the DOM tree after the browser has already applied error recovery, namespace switching, foster parenting, form repair, depth-limit behavior, and other tree-construction rules.
+
+For many attacks, that is exactly what we want: sanitize the tree the browser actually built. But for some mXSS classes, the DOM is already too late. The security-relevant fact may have existed only in the source string or in parser state that the DOM API does not expose.
+
+Examples:
+
+- **Depth-limit flattening:** after extreme nesting, the final DOM no longer proves how deeply nested the source text was.
+- **Multi-parse mXSS:** the first DOM tree can serialize into a string that reparses into a different tree.
+- **Rawtext/RCDATA breakouts:** dangerous closing tags can be hidden inside attribute values until the output is placed into a different text-like parser state.
+- **Comment and attribute smuggling:** markup-like byte sequences inside attributes can become meaningful only after serialization and another parse.
+
+This is where narrow string-level guards are legitimate. They are not a replacement for DOM sanitization, and they are not an attempt to parse HTML with regular expressions. They are pre-parser or pre-serializer tripwires for patterns that the DOM cannot faithfully represent after parsing.
+
+In other words:
+
+```text
+DOM walk: remove dangerous nodes and attributes from the tree.
+Lexical guard: reject or neutralize source shapes that make the tree unstable.
+```
+
+A depth cap implemented only by walking the DOM is useful, but it cannot fully answer the question "how deeply nested was the original source?" once the parser has already flattened the tree. For that class, the sanitizer needs an independent guard before or around parsing, and tests must include deliberately oversized nesting thresholds.
+
+This is the sad but honest lesson:
+
+```text
+Do not use regex to sanitize HTML.
+Do use narrow lexical checks to reject inputs whose parser state cannot be safely recovered from the DOM.
+```
+
+There is no general HTML sanitizer regex. But there may be one very specific regex to rule one very specific parser-mutation class.
+
+**Defensive invariant:** DOM sanitization must be complemented by narrowly scoped source-level or attribute-value guards for parser-state hazards that are lost after parsing. Those guards should be simple, auditable, fail-closed, and covered by regression tests at known parser-depth and multi-parse thresholds.
+
+---
+
+## 9. The SAFE_FOR_XML attribute regex: the regex that admits the boundary
+
+DOMPurify's `SAFE_FOR_XML` handling contains an intentionally narrow regex in attribute sanitization. At the time of writing, the relevant check in `purify.ts` looks like this:
+
+```ts
+/* Work around a security issue with comments inside attributes */
+if (
+  SAFE_FOR_XML &&
+  regExpTest(
+    /((--!?|])>)|<\/(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)/i,
+    value
+  )
+) {
+  _removeAttribute(name, currentNode);
+  continue;
+}
+```
+
+This is not DOMPurify trying to sanitize HTML with a regex. It is an attribute-value tripwire for sequences that are dangerous precisely because the DOM abstraction is no longer enough.
+
+The regex catches two broad families:
+
+```text
+((--!?|])>)
+```
+
+This catches comment / declaration / CDATA-ish closers such as `-->`, `--!>`, and `]>`.
+
+```text
+<\/(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)
+```
+
+This catches rawtext and RCDATA closing tags inside attribute values.
+
+Those strings are dangerous in attribute values because a later serialization and reparse can move them from "just attribute text" into "parser control syntax". In other words, they are not dangerous because the current DOM attribute executes. They are dangerous because they can become syntax in a later parser state.
+
+Representative shape:
+
+```html
+<noscript><p title="</noscript><img src=x onerror=alert(1)>">
+```
+
+At the moment the sanitizer sees an attribute, `</noscript>` is only text. But if sanitized output is later inserted into a `noscript` context, the same bytes can terminate that context and let the following `<img>` parse as markup.
+
+The same idea applies to other rawtext and RCDATA wrappers:
+
+```html
+<textarea><p title="</textarea><img src=x onerror=alert(1)>">
+```
+
+```html
+<style>
+  a[href="</style><img src=x onerror=alert(1)>"] {}
+</style>
+```
+
+The regex therefore encodes a pragmatic boundary:
+
+```text
+If an attribute value contains parser-control syntax that can break out of a later text-like context, remove the attribute.
+```
+
+That is not elegant, but it is honest. The DOM cannot tell us enough about all future parser states. A small lexical guard is the right tool for this specific edge.
+
+Security consequences:
+
+- `SAFE_FOR_XML: true` keeps this guard enabled.
+- `SAFE_FOR_XML: false` disables this family of protection.
+- Disabling it is only reasonable for tightly constrained HTML-only use where SVG, MathML, XML-like parsing, and rawtext/RCDATA reinsertion hazards are out of scope.
+- If sanitized output is ever reinserted into `style`, `title`, `textarea`, `xmp`, `noscript`, `iframe`, `noembed`, or `noframes`-like contexts, this guard matters.
+
+**Defensive invariant:** attribute values must not be allowed to carry parser-control syntax that can become active only after serialization and reinsertion. This is a legitimate lexical check, not a general regex-based sanitizer.
+
+---
+
+## 10. Foster parenting and parser repair
+
+Foster parenting is a specific HTML parser repair rule, mostly relevant around tables. It overlaps with nesting-based mXSS, but it should not be merged with depth-limit flattening.
 
 Representative shape:
 
@@ -342,13 +428,9 @@ Representative shape:
 <table><script>alert(1)</script></table>
 ```
 
-The parser may move misplaced content outside the table structure. A DOM-based
-sanitizer sees the repaired tree, not the literal source string. That is usually
-a strength, but bugs appear when sanitizer logic assumes ancestry, ownership, or
-context based on where markup appeared in the original string.
+The parser may move misplaced content outside the table structure. A DOM-based sanitizer sees the repaired tree, not the literal source string. That is usually a strength, but bugs appear when sanitizer logic assumes ancestry, ownership, or context based on where markup appeared in the original string.
 
-This is related to nesting-based mXSS because both involve parser repair, but
-the mechanisms are different:
+This is related to nesting-based mXSS because both involve parser repair, but the mechanisms are different:
 
 ```text
 Depth-limit flattening: too much nesting changes ancestry.
@@ -356,13 +438,11 @@ Nesting-based mXSS: flattening/repair plus serialization creates a new tree.
 Foster parenting: table insertion rules relocate misplaced nodes.
 ```
 
-**Defensive invariant:** sanitizer traversal must operate on the parser-produced
-tree, not on source-text intuition. Misnested table, form, SVG, and MathML
-content must be tested after insertion into the real sink.
+**Defensive invariant:** sanitizer traversal must operate on the parser-produced tree, not on source-text intuition. Misnested table, form, SVG, and MathML content must be tested after insertion into the real sink.
 
 ---
 
-## 8. DOM clobbering: markup changes object lookups
+## 11. DOM clobbering: markup changes object lookups
 
 DOM clobbering abuses named elements to shadow properties on `document`, `window`, forms, or other host objects.
 
@@ -407,7 +487,7 @@ DOMPurify.sanitize(dirty, {
 
 ---
 
-## 9. Cross-realm DOM input and `IN_PLACE`
+## 12. Cross-realm DOM input and IN_PLACE
 
 String input and DOM-node input have different risk profiles.
 
@@ -444,7 +524,7 @@ Naive checks such as `node instanceof Element` can fail across realms. Live node
 
 ---
 
-## 10. Template-expression reassembly: `SAFE_FOR_TEMPLATES`
+## 13. Template-expression reassembly: SAFE_FOR_TEMPLATES
 
 `SAFE_FOR_TEMPLATES` is meant to strip template syntax such as:
 
@@ -476,9 +556,9 @@ A related pitfall is return mode. Scrubbing that only runs on the final serializ
 
 ---
 
-## 11. Custom elements and permissive configuration
+## 14. Custom elements and permissive configuration
 
-By default, unknown custom elements should not be allowed. DOMPurify’s `CUSTOM_ELEMENT_HANDLING` option is deliberately restrictive unless the application opts in with `tagNameCheck`, `attributeNameCheck`, and optional customized built-in handling.
+By default, unknown custom elements should not be allowed. DOMPurify's `CUSTOM_ELEMENT_HANDLING` option is deliberately restrictive unless the application opts in with `tagNameCheck`, `attributeNameCheck`, and optional customized built-in handling.
 
 Risky shape:
 
@@ -511,7 +591,7 @@ DOMPurify.sanitize(dirty, {
 
 ---
 
-## 12. Prototype pollution as sanitizer downgrade
+## 15. Prototype pollution as sanitizer downgrade
 
 A sanitizer must assume the surrounding JavaScript environment may already be compromised by prototype pollution.
 
@@ -538,7 +618,7 @@ Related prototype-pollution classes can affect custom-element handling, profile 
 
 ---
 
-## 13. Allow-list and block-list precedence
+## 16. Allow-list and block-list precedence
 
 Configuration flags are part of the attack surface.
 
@@ -581,7 +661,7 @@ if (isForbidden(tagName)) {
 
 ---
 
-## 14. URI scheme confusion
+## 17. URI scheme confusion
 
 URI-bearing attributes are dangerous because execution may be hidden in a value, not in a tag name.
 
@@ -626,11 +706,11 @@ If an application later reads `data-target` as a URL and navigates to it, the sa
 
 ---
 
-## 15. Engine-deferred mutation: `<selectedcontent>`
+## 18. Engine-deferred mutation: selectedcontent
 
 Some browser features create or refresh DOM subtrees after the sanitizer has already walked them.
 
-The `<selectedcontent>` class is a clean example. In affected browser behavior, the element can clone content from the selected `<option>`. A sanitizer may inspect and clean the clone, but the browser can later refresh that clone from the original option after the sanitizer has already passed that subtree.
+The `selectedcontent` class is a clean example. In affected browser behavior, the element can clone content from the selected `<option>`. A sanitizer may inspect and clean the clone, but the browser can later refresh that clone from the original option after the sanitizer has already passed that subtree.
 
 Representative shape:
 
@@ -643,17 +723,17 @@ Representative shape:
 </select>
 ```
 
-The key bug is not “this tag is dangerous” in isolation. The key bug is **post-walk re-cloning**: a browser feature can repopulate a subtree after the sanitizer considers it done.
+The key bug is not "this tag is dangerous" in isolation. The key bug is **post-walk re-cloning**: a browser feature can repopulate a subtree after the sanitizer considers it done.
 
 **Defensive invariant:** any element that clones, projects, hydrates, imports, or lazily populates content must either be forbidden by default or followed by a second inspection after the engine settles.
 
 ---
 
-## 16. Server-side DOMs: jsdom is part of the TCB
+## 19. Server-side DOMs: jsdom is part of the TCB
 
 When DOMPurify runs server-side, the DOM implementation is part of the trusted computing base.
 
-A server-side sanitizer is only as accurate as the DOM implementation it uses. Bugs or parser differences in jsdom or any alternative DOM can become sanitizer bypasses even when the sanitizer’s own logic is otherwise correct.
+A server-side sanitizer is only as accurate as the DOM implementation it uses. Bugs or parser differences in jsdom or any alternative DOM can become sanitizer bypasses even when the sanitizer's own logic is otherwise correct.
 
 This matters because server-side parsing can differ from browser parsing. `noscript` is a common example: in some server-side or scripting-disabled contexts, its contents may parse as HTML rather than inert text.
 
@@ -673,7 +753,7 @@ The exact deployed DOM implementation must be tested.
 
 ---
 
-## 17. Configuration foot-guns checklist
+## 20. Configuration foot-guns checklist
 
 Before accepting a non-default configuration, require a reason for every one of these:
 
@@ -709,6 +789,7 @@ General review questions:
 6. Does it disable DOM clobbering protection?
 7. Does it make sanitized output flow into another interpreter?
 8. Does it rely on a framework-specific assumption?
+9. Does it disable lexical guards that compensate for DOM parser information loss?
 
 **Rule:** secure defaults are the product. Configuration is where many application-specific bypasses are born.
 
@@ -782,19 +863,22 @@ Test these invariants:
 6. **No clobbering names** when named-property isolation is expected.
 7. **No prototype-pollution downgrade** when `Object.prototype` is polluted.
 8. **No deferred clone resurrection** after engine features settle.
-9. **No timeout or stack blow-up** on deep nesting.
+9. **No depth-limit flattening bypass** at implementation thresholds such as 512 and 8192 nested nodes.
+10. **No rawtext/RCDATA attribute breakout** through values containing parser-control syntax.
+11. **No timeout or stack blow-up** on adversarial nesting.
 
 ---
 
 ## Final lesson
 
-Most sanitizer bypasses are not “forgot to remove `<script>`”. They happen at boundaries:
+Most sanitizer bypasses are not "forgot to remove `<script>`". They happen at boundaries:
 
 - between one parser and another;
 - between HTML, SVG, MathML, XML, and template syntax;
 - between string output and DOM output;
 - between default config and application-specific config;
 - between a clean JavaScript realm and a polluted one;
-- between the tree the sanitizer walked and the tree the browser later mutates.
+- between the tree the sanitizer walked and the tree the browser later mutates;
+- between what the DOM can represent and what the source string made the parser do.
 
-That is the real regression target: not a list of scary tags, but a set of parser, DOM, configuration, and runtime invariants that must remain true across browsers and across time.
+That is the real regression target: not a list of scary tags, but a set of parser, DOM, configuration, lexical-guard, and runtime invariants that must remain true across browsers and across time.
