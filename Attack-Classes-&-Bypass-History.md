@@ -210,11 +210,11 @@ result into a text-like parser state. This is the mechanism behind
 [CVE-2026-0540](https://nvd.nist.gov/vuln/detail/CVE-2026-0540)
 ([VulnCheck/Fluid Attacks advisory](https://www.vulncheck.com/advisories/dompurify-xss-via-missing-rawtext-elements-in-safe-for-xml)),
 where the `SAFE_FOR_XML` attribute regex was missing some rawtext element names
-(see §9).
+(see [§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)).
 
 Server-side parsing adds another wrinkle. In scripting-disabled or server-side
 DOM environments, `noscript` contents may be parsed as HTML rather than inert
-text (see §19).
+text (see [§19](#19-server-side-doms-jsdom-is-part-of-the-tcb)).
 
 **Defensive invariant:** sanitized HTML must not be treated as safe for arbitrary
 rawtext or RCDATA wrappers. If an application places sanitized output into such
@@ -291,7 +291,7 @@ parsers. Under Node/jsdom (parse5), a tree on the order of 8192 levels can throw
 `Maximum call stack size exceeded` during serialization — a host-side limit, not
 a browser result. Pick thresholds that exercise the parser's nesting behavior
 rather than your test harness's stack, and remember a green Node run and a green
-browser run can mean different things (§19).
+browser run can mean different things ([§19](#19-server-side-doms-jsdom-is-part-of-the-tcb)).
 
 **Defensive invariant:** depth-limit behavior must not create active nodes,
 executable attributes, unsafe URLs, or namespace surprises in the final inserted
@@ -308,7 +308,7 @@ itself, and it is the class behind
 (reported by **@icesfont**) and the closely related
 [CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801)
 (special nesting bypassing the depth check, with prototype pollution able to
-weaken it — see §15).
+weaken it — see [§15](#15-prototype-pollution-as-sanitizer-downgrade)).
 
 The relevant pattern is:
 
@@ -352,7 +352,7 @@ parser behaviors:
 A historically important detail: DOMPurify added an explicit element-nesting
 depth cap in 3.1.1 in response to these reports, then **removed it again in
 3.1.5**, having concluded that the namespace check plus the `SAFE_FOR_XML`
-attribute regex (§9) already close the class without a numeric cap (documented in
+attribute regex ([§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)) already close the class without a numeric cap (documented in
 Kevin Mizu's
 [misconfiguration research](https://mizu.re/post/exploring-the-dompurify-library-hunting-for-misconfigurations)).
 Current releases therefore rely on those checks rather than a depth counter — a
@@ -447,8 +447,8 @@ This is where narrow string-level guards are legitimate. They are not a
 replacement for DOM sanitization, and they are not an attempt to parse HTML with
 regular expressions. They are pre-parser or pre-serializer tripwires for patterns
 that the DOM cannot faithfully represent after parsing. DOMPurify's own history
-makes the point concrete: when it removed the numeric depth cap in 3.1.5 (§7), it
-leaned on exactly such a lexical guard — the `SAFE_FOR_XML` attribute regex (§9)
+makes the point concrete: when it removed the numeric depth cap in 3.1.5 ([§7](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)), it
+leaned on exactly such a lexical guard — the `SAFE_FOR_XML` attribute regex ([§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary))
 — to keep the relevant classes closed.
 
 In other words:
@@ -831,7 +831,7 @@ by initializing prototype-free). 3.0.0 and 2.x were unaffected because they used
 Related prototype-pollution classes in DOMPurify's history:
 
 - [CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801) — PP used to
-  weaken the (then-present) nesting depth check (§7).
+  weaken the (then-present) nesting depth check ([§7](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)).
 - [GHSA-cj63-jhhr-wcxv](https://github.com/advisories/GHSA-cj63-jhhr-wcxv) —
   `USE_PROFILES` `Array.prototype` pollution (fixed in 3.3.2). The array side of
   the chain matters too.
@@ -984,7 +984,7 @@ This matters because server-side parsing can differ from browser parsing.
 `noscript` is a common example: with scripting disabled (the usual server-side
 case), its contents parse as HTML rather than inert text. Form-based DOM
 clobbering of built-ins is the opposite case — it reproduces in browsers but
-**not** under jsdom (§11).
+**not** under jsdom ([§11](#11-dom-clobbering-markup-changes-object-lookups)).
 
 ```text
 Bad assumption:  "It passed in Chrome, so the server-side sanitizer is safe."
@@ -1105,7 +1105,7 @@ Test these invariants:
 4. **No namespace surprise** after serialization and reparsing.
 5. **No template expressions** after text-node merging.
 6. **No clobbering names** when named-property isolation is expected (test
-   in-browser — jsdom cannot reproduce form clobbering, §11/§19).
+   in-browser — jsdom cannot reproduce form clobbering, [§11](#11-dom-clobbering-markup-changes-object-lookups)/[§19](#19-server-side-doms-jsdom-is-part-of-the-tcb)).
 7. **No prototype-pollution downgrade** when `Object.prototype` is polluted.
 8. **No deferred clone resurrection** after engine features settle.
 9. **No depth-limit flattening bypass** at implementation thresholds such as 512
