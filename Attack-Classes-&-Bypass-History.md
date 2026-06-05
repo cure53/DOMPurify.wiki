@@ -1,6 +1,6 @@
 # Attack Classes & Bypass History
 
-This page documents recurring attack classes that DOMPurify and other DOM-based HTML sanitizers have had to withstand: HTML parser mutation, namespace confusion, rawtext breakouts, DOM clobbering, prototype pollution, template-expression reassembly, engine-deferred DOM mutation, and configuration foot-guns.
+This page documents recurring attack classes that DOMPurify and other DOM-based HTML sanitizers have had to withstand: HTML parser mutation, namespace confusion, rawtext breakouts, nesting-based mXSS, DOM clobbering, prototype pollution, template-expression reassembly, engine-deferred DOM mutation, and configuration foot-guns.
 
 The examples below are defensive test vectors. They are drawn from DOMPurify’s regression tests, configuration tests, fuzzing work, public advisories, and historical sanitizer research. Not every example is itself a complete historical bypass; some are reduced representatives of a bug class, some pin expected behavior, and some demonstrate unsafe application use.
 
@@ -162,7 +162,84 @@ Server-side parsing adds another wrinkle. In scripting-disabled or server-side D
 
 ---
 
-## 6. Foster parenting, nesting, and parser repair
+## 6. Nesting-based mXSS: parser limits, flattening, and second parses
+
+Nesting-based mXSS deserves its own category. It is not merely “deep nesting” or parser weirdness. The core problem is that extreme or malformed nesting can make the browser build, flatten, serialize, and reparse a tree in ways that do not round-trip.
+
+The relevant pattern is:
+
+1. The sanitizer parses attacker-controlled markup into a DOM tree.
+2. The sanitizer walks and cleans that tree.
+3. The cleaned tree is serialized back to HTML.
+4. The application reparses that serialized HTML.
+5. The second parse produces a different tree, sometimes with nodes moved into executable HTML positions.
+
+Representative shape:
+
+```html
+<form>
+  <math>
+    <mtext>
+      <table>
+        <mglyph>
+          <style>
+            <img src=x onerror=alert(1)>
+```
+
+The interesting part is not the exact tags. The interesting part is the browser's tree-construction behavior around malformed foreign content, tables, forms, and deeply nested structures. These can trigger mutations such as:
+
+- **node flattening**, where excessive or invalid nesting causes descendants to be lifted into different positions;
+- **form reordering**, where form-associated elements are repaired into a shape different from the source;
+- **foreign-content escape**, where SVG/MathML parsing state is lost after a repair step;
+- **second-order mutation**, where the first sanitized output is still not the final tree the application will execute;
+- **triple parsing chains**, where parse → sanitize → serialize → parse is still not enough to reveal the final shape.
+
+This class was explored in depth by Kevin Mizu in his DOMPurify bypass research, including the DOMPurify 3.1.0, 3.1.1, and 3.1.2 bypass chain. The public DOMPurify advisory for the related nesting-based mXSS class affected versions before 2.5.0 and 3.1.3.
+
+This bug class is easy to underestimate because the sanitized string can look harmless. The danger only appears after the browser repairs and reparses the markup.
+
+Bad test:
+
+```js
+const clean = DOMPurify.sanitize(payload);
+console.assert(!clean.includes('onerror'));
+```
+
+Better test:
+
+```js
+const clean = DOMPurify.sanitize(payload);
+
+const container = document.createElement('div');
+container.innerHTML = clean;
+
+console.assert(!container.querySelector('[onerror]'));
+console.assert(!container.querySelector('script'));
+console.assert(!container.querySelector('img[src][onerror]'));
+```
+
+Even better: test the full round trip.
+
+```js
+const clean1 = DOMPurify.sanitize(payload);
+
+const container1 = document.createElement('div');
+container1.innerHTML = clean1;
+
+const serialized = container1.innerHTML;
+
+const container2 = document.createElement('div');
+container2.innerHTML = serialized;
+
+console.assert(!container2.querySelector('[onerror],[onload],[onclick],[onfocus]'));
+console.assert(!container2.querySelector('script'));
+```
+
+**Defensive invariant:** sanitized output must remain safe after browser repair, serialization, and reparsing. Deep or malformed nesting must not create new active nodes, new HTML-namespace elements, executable attributes, or unsafe URL attributes in later parses.
+
+---
+
+## 7. Foster parenting and parser repair
 
 The HTML parser repairs invalid structures. In table contexts, misplaced content can be “foster-parented” outside the location where the source text appeared.
 
@@ -172,31 +249,22 @@ Representative shape:
 <table><script>alert(1)</script></table>
 ```
 
-A DOM-based sanitizer sees the parser-repaired tree, not the literal string. That is usually a strength. But bugs appear when sanitizer logic assumes ancestry, depth, or ownership based on source-order intuition rather than the actual DOM.
+A DOM-based sanitizer sees the parser-repaired tree, not the literal source string. That is usually a strength. But bugs appear when sanitizer logic assumes ancestry, depth, or ownership based on where markup appeared in the original string rather than where the browser actually placed it.
 
-Deep nesting also matters:
+This overlaps with nesting-based mXSS, but it is not the same thing. Foster parenting is a parser repair rule. Nesting-based mXSS is the broader class where repair, flattening, serialization, and reparsing create a different final tree.
 
-```html
-<table><table><table><table>...
-```
-
-This class has two risks:
-
-1. **Security:** nodes may be relocated into places the sanitizer did not expect.
-2. **Availability:** adversarial nesting can trigger excessive work unless traversal and depth handling are bounded.
-
-**Defensive invariant:** traversal must operate on the parser-produced tree, enforce depth limits, and remain robust under malformed nesting.
+**Defensive invariant:** sanitizer traversal must operate on the parser-produced tree, not on source-text intuition. Misnested table, form, SVG, and MathML content must be tested after insertion into the real sink.
 
 ---
 
-## 7. DOM clobbering: markup changes object lookups
+## 8. DOM clobbering: markup changes object lookups
 
 DOM clobbering abuses named elements to shadow properties on `document`, `window`, forms, or other host objects.
 
 Classic primitive:
 
 ```html
-<form id=f>
+<form>
   <input name=nodeName>
 </form>
 ```
@@ -234,7 +302,7 @@ DOMPurify.sanitize(dirty, {
 
 ---
 
-## 8. Cross-realm DOM input and `IN_PLACE`
+## 9. Cross-realm DOM input and `IN_PLACE`
 
 String input and DOM-node input have different risk profiles.
 
@@ -271,7 +339,7 @@ Naive checks such as `node instanceof Element` can fail across realms. Live node
 
 ---
 
-## 9. Template-expression reassembly: `SAFE_FOR_TEMPLATES`
+## 10. Template-expression reassembly: `SAFE_FOR_TEMPLATES`
 
 `SAFE_FOR_TEMPLATES` is meant to strip template syntax such as:
 
@@ -303,7 +371,7 @@ A related pitfall is return mode. Scrubbing that only runs on the final serializ
 
 ---
 
-## 10. Custom elements and permissive configuration
+## 11. Custom elements and permissive configuration
 
 By default, unknown custom elements should not be allowed. DOMPurify’s `CUSTOM_ELEMENT_HANDLING` option is deliberately restrictive unless the application opts in with `tagNameCheck`, `attributeNameCheck`, and optional customized built-in handling.
 
@@ -338,7 +406,7 @@ DOMPurify.sanitize(dirty, {
 
 ---
 
-## 11. Prototype pollution as sanitizer downgrade
+## 12. Prototype pollution as sanitizer downgrade
 
 A sanitizer must assume the surrounding JavaScript environment may already be compromised by prototype pollution.
 
@@ -365,7 +433,7 @@ Related prototype-pollution classes can affect custom-element handling, profile 
 
 ---
 
-## 12. Allow-list and block-list precedence
+## 13. Allow-list and block-list precedence
 
 Configuration flags are part of the attack surface.
 
@@ -408,7 +476,7 @@ if (isForbidden(tagName)) {
 
 ---
 
-## 13. URI scheme confusion
+## 14. URI scheme confusion
 
 URI-bearing attributes are dangerous because execution may be hidden in a value, not in a tag name.
 
@@ -453,7 +521,7 @@ If an application later reads `data-target` as a URL and navigates to it, the sa
 
 ---
 
-## 14. Engine-deferred mutation: `<selectedcontent>`
+## 15. Engine-deferred mutation: `<selectedcontent>`
 
 Some browser features create or refresh DOM subtrees after the sanitizer has already walked them.
 
@@ -476,7 +544,7 @@ The key bug is not “this tag is dangerous” in isolation. The key bug is **po
 
 ---
 
-## 15. Server-side DOMs: jsdom is part of the TCB
+## 16. Server-side DOMs: jsdom is part of the TCB
 
 When DOMPurify runs server-side, the DOM implementation is part of the trusted computing base.
 
@@ -500,7 +568,7 @@ The exact deployed DOM implementation must be tested.
 
 ---
 
-## 16. Configuration foot-guns checklist
+## 17. Configuration foot-guns checklist
 
 Before accepting a non-default configuration, require a reason for every one of these:
 
