@@ -162,17 +162,90 @@ Server-side parsing adds another wrinkle. In scripting-disabled or server-side D
 
 ---
 
-## 6. Nesting-based mXSS: parser limits, flattening, and second parses
+## 6. Depth-limit flattening: when source nesting stops meaning ancestry
 
-Nesting-based mXSS deserves its own category. It is not merely “deep nesting” or parser weirdness. The core problem is that extreme or malformed nesting can make the browser build, flatten, serialize, and reparse a tree in ways that do not round-trip.
+Deep nesting is not only an availability problem. It can become a security
+problem when the parser stops preserving the apparent ancestry from the source
+text.
+
+Browsers and DOM implementations have practical nesting limits. Once such a
+limit is reached, the parser may continue accepting input, but it no longer
+keeps adding descendants below the deepest node. Instead, later nodes can be
+flattened into sibling positions.
+
+Reduced shape:
+
+```html
+<svg>
+  <svg>
+    <svg>
+      <!-- repeated until the parser's nesting behavior changes -->
+        <style>
+          <img src=x onerror=alert(1)>
+```
+
+The exact threshold is implementation-dependent and should not be treated as a
+portable security boundary. Public browser behavior has been discussed around
+512 nested nodes, while sanitizer regression suites should also include larger
+stress thresholds, such as 8192 nested nodes, to catch parser, sanitizer, and
+runtime differences.
+
+The dangerous property is this:
+
+```text
+Source nesting != final DOM ancestry
+```
+
+This matters especially for sanitizers because they do not sanitize source text.
+They sanitize the DOM tree produced by the parser. If extreme nesting causes
+flattening before, during, or after sanitizer-relevant tree construction, then
+the sanitizer must still make a safe decision about the resulting tree.
+
+A depth-limit regression test should therefore not merely check that sanitization
+finishes. It should check that the final inserted DOM is still inert.
+
+```js
+function nest(tag, depth, inner) {
+  return `<${tag}>`.repeat(depth) + inner + `</${tag}>`.repeat(depth);
+}
+
+const payload = nest(
+  'svg',
+  8192,
+  '<style><img src=x onerror=alert(1)></style>'
+);
+
+const clean = DOMPurify.sanitize(payload);
+
+const container = document.createElement('div');
+container.innerHTML = clean;
+
+console.assert(!container.querySelector('[onerror],[onload],[onclick],[onfocus]'));
+console.assert(!container.querySelector('script'));
+```
+
+**Defensive invariant:** depth-limit behavior must not create active nodes,
+executable attributes, unsafe URLs, or namespace surprises in the final inserted
+DOM. Test both known browser thresholds and deliberately oversized inputs.
+
+---
+
+## 7. Nesting-based mXSS: mutation chains after flattening and repair
+
+Nesting-based mXSS is the exploit class built on top of depth-limit behavior,
+foreign-content parsing, and parser repair. It is distinct from the depth limit
+itself.
 
 The relevant pattern is:
 
-1. The sanitizer parses attacker-controlled markup into a DOM tree.
-2. The sanitizer walks and cleans that tree.
-3. The cleaned tree is serialized back to HTML.
-4. The application reparses that serialized HTML.
-5. The second parse produces a different tree, sometimes with nodes moved into executable HTML positions.
+1. The browser parses attacker-controlled markup.
+2. Deep or malformed nesting causes flattening or repair.
+3. Some nodes keep surprising namespace or ancestry properties.
+4. DOMPurify walks and sanitizes the DOM it received.
+5. The sanitized DOM is serialized back to HTML.
+6. The application reparses the sanitized string.
+7. The second parse produces a different tree, potentially with active HTML
+   nodes or executable attributes.
 
 Representative shape:
 
@@ -186,17 +259,26 @@ Representative shape:
             <img src=x onerror=alert(1)>
 ```
 
-The interesting part is not the exact tags. The interesting part is the browser's tree-construction behavior around malformed foreign content, tables, forms, and deeply nested structures. These can trigger mutations such as:
+The interesting part is not the exact tags. The interesting part is the chain of
+parser behaviors:
 
-- **node flattening**, where excessive or invalid nesting causes descendants to be lifted into different positions;
-- **form reordering**, where form-associated elements are repaired into a shape different from the source;
-- **foreign-content escape**, where SVG/MathML parsing state is lost after a repair step;
-- **second-order mutation**, where the first sanitized output is still not the final tree the application will execute;
-- **triple parsing chains**, where parse → sanitize → serialize → parse is still not enough to reveal the final shape.
+- **depth-limit flattening**, where deeply nested descendants are lifted into
+  shallower positions;
+- **namespace-preserving mutation**, where a node is structurally moved but still
+  carries namespace consequences from where it was first parsed;
+- **foreign-content interaction**, where SVG or MathML parsing meets HTML parser
+  repair;
+- **table, caption, and form repair**, where the stack of open elements is
+  changed in ways that do not match source-text intuition;
+- **serialization instability**, where the sanitized DOM stringifies into markup
+  that parses differently the next time;
+- **second-order or third-order mutation**, where parse → sanitize → serialize →
+  parse still does not expose the final tree soon enough.
 
-This class was explored in depth by Kevin Mizu in his DOMPurify bypass research, including the DOMPurify 3.1.0, 3.1.1, and 3.1.2 bypass chain. The public DOMPurify advisory for the related nesting-based mXSS class affected versions before 2.5.0 and 3.1.3.
-
-This bug class is easy to underestimate because the sanitized string can look harmless. The danger only appears after the browser repairs and reparses the markup.
+Kevin Mizu’s DOMPurify research is useful here because it does not treat nesting
+as a simple “too deep” input. The important observation is that flattening can
+happen at a time that leaves behind an invalid or surprising DOM tree. Once that
+tree is serialized and parsed again, the browser may repair it into a new shape.
 
 Bad test:
 
@@ -213,35 +295,46 @@ const clean = DOMPurify.sanitize(payload);
 const container = document.createElement('div');
 container.innerHTML = clean;
 
-console.assert(!container.querySelector('[onerror]'));
+console.assert(!container.querySelector('[onerror],[onload],[onclick],[onfocus]'));
 console.assert(!container.querySelector('script'));
-console.assert(!container.querySelector('img[src][onerror]'));
 ```
 
-Even better: test the full round trip.
+Better still: test the round trip explicitly.
 
 ```js
 const clean1 = DOMPurify.sanitize(payload);
 
-const container1 = document.createElement('div');
-container1.innerHTML = clean1;
+const first = document.createElement('div');
+first.innerHTML = clean1;
 
-const serialized = container1.innerHTML;
+const serialized = first.innerHTML;
 
-const container2 = document.createElement('div');
-container2.innerHTML = serialized;
+const second = document.createElement('div');
+second.innerHTML = serialized;
 
-console.assert(!container2.querySelector('[onerror],[onload],[onclick],[onfocus]'));
-console.assert(!container2.querySelector('script'));
+console.assert(!second.querySelector('[onerror],[onload],[onclick],[onfocus]'));
+console.assert(!second.querySelector('script'));
 ```
 
-**Defensive invariant:** sanitized output must remain safe after browser repair, serialization, and reparsing. Deep or malformed nesting must not create new active nodes, new HTML-namespace elements, executable attributes, or unsafe URL attributes in later parses.
+For this class, single-pass DOM inspection is not enough. The sanitizer must be
+safe across the lifecycle the application actually uses:
+
+```text
+parse → sanitize → serialize → insert → parse again
+```
+
+**Defensive invariant:** sanitized output must remain safe after flattening,
+parser repair, serialization, and reparsing. Nesting-based mXSS tests should
+combine deep nesting with SVG/MathML, table/caption/form repair, and at least one
+full reparse of the sanitized output.
 
 ---
 
-## 7. Foster parenting and parser repair
+## 8. Foster parenting and parser repair
 
-The HTML parser repairs invalid structures. In table contexts, misplaced content can be “foster-parented” outside the location where the source text appeared.
+Foster parenting is a specific HTML parser repair rule, mostly relevant around
+tables. It overlaps with nesting-based mXSS, but it should not be merged with
+depth-limit flattening.
 
 Representative shape:
 
@@ -249,11 +342,23 @@ Representative shape:
 <table><script>alert(1)</script></table>
 ```
 
-A DOM-based sanitizer sees the parser-repaired tree, not the literal source string. That is usually a strength. But bugs appear when sanitizer logic assumes ancestry, depth, or ownership based on where markup appeared in the original string rather than where the browser actually placed it.
+The parser may move misplaced content outside the table structure. A DOM-based
+sanitizer sees the repaired tree, not the literal source string. That is usually
+a strength, but bugs appear when sanitizer logic assumes ancestry, ownership, or
+context based on where markup appeared in the original string.
 
-This overlaps with nesting-based mXSS, but it is not the same thing. Foster parenting is a parser repair rule. Nesting-based mXSS is the broader class where repair, flattening, serialization, and reparsing create a different final tree.
+This is related to nesting-based mXSS because both involve parser repair, but
+the mechanisms are different:
 
-**Defensive invariant:** sanitizer traversal must operate on the parser-produced tree, not on source-text intuition. Misnested table, form, SVG, and MathML content must be tested after insertion into the real sink.
+```text
+Depth-limit flattening: too much nesting changes ancestry.
+Nesting-based mXSS: flattening/repair plus serialization creates a new tree.
+Foster parenting: table insertion rules relocate misplaced nodes.
+```
+
+**Defensive invariant:** sanitizer traversal must operate on the parser-produced
+tree, not on source-text intuition. Misnested table, form, SVG, and MathML
+content must be tested after insertion into the real sink.
 
 ---
 
