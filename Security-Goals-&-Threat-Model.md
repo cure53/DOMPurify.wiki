@@ -111,6 +111,76 @@ always win over the `ADD_*` equivalents — rely on that when in doubt.
 
 ---
 
+## Safe and simple: recipes that are safe as shown
+
+After all the warnings, here is the reassuring part: for the common cases you do
+**not** need any of the dangerous knobs. The recipes below are safe *as shown* —
+meaning the safety depends on two things together: the sanitize call **and** the
+sink. Each example shows both. Keep HTML going into an HTML sink, insert the
+result without post-processing it, and don't change the sink contract afterward
+(see *Non-Goals → markup context flipping*).
+
+**1. The everyday default — rich text from users.** Zero config. Secure defaults
+are the product; this is what most apps want.
+
+```js
+const clean = DOMPurify.sanitize(dirty);
+element.innerHTML = clean;        // HTML sink — matches what we sanitized for
+```
+
+Script, event handlers, `javascript:` URLs and the like are gone, while ordinary
+formatting (`<b>`, `<p>`, `<a>`, `<img src>`, …) survives.
+
+**2. The super-safe bet — HTML only, no foreign content.** If your content is
+plain rich text (CMS bodies, rendered Markdown, email previews), restrict to the
+HTML profile so SVG and MathML — the namespace-confusion surface — are dropped
+entirely.
+
+```js
+const clean = DOMPurify.sanitize(dirty, { USE_PROFILES: { html: true } });
+element.innerHTML = clean;
+```
+
+Same as the default, but a `<svg>`/`<math>` subtree is removed rather than kept.
+Smaller surface, nothing to reason about across namespaces.
+
+**3. The tight allow-list — comments / Markdown output.** A common pattern for
+comment systems or Markdown-derived HTML is to permit only a handful of
+formatting tags and a couple of attributes.
+
+```js
+const clean = DOMPurify.sanitize(dirty, {
+  ALLOWED_TAGS: ['b', 'i', 'em', 'strong', 'a', 'p', 'ul', 'ol', 'li',
+                 'code', 'pre', 'br', 'blockquote'],
+  ALLOWED_ATTR: ['href', 'title']
+});
+element.innerHTML = clean;
+```
+
+This is safe because it only *narrows* — it never uses `ADD_*`. URL attributes
+are still validated, so `<a href="https://example.com">` is kept while
+`<a href="javascript:…">` keeps the link text but loses the dangerous `href`.
+
+**4. Skip the round-trip — return a fragment and append.** Returning a DOM
+fragment instead of a string lets you insert nodes directly, which avoids the
+serialize → reparse step entirely (and with it a whole class of mutation-XSS
+concerns). Common in component code.
+
+```js
+const fragment = DOMPurify.sanitize(dirty, { RETURN_DOM_FRAGMENT: true });
+element.replaceChildren(fragment);   // or element.appendChild(fragment)
+```
+
+You get a `DocumentFragment` of already-clean nodes; append it as-is and don't
+serialize it back to a string in between.
+
+> The single thread through all four: **sanitize for the sink you actually use,
+> insert without post-processing, and don't widen the allow-list unless you have
+> a reason.** That's the safe, simple 90% — the dangerous-tags list above is the
+> other 10% you opt into deliberately.
+
+---
+
 ## Will DOMPurify help in my specific case?
 
 Possibly! When in doubt, ask — better to ask and be sure than to guess and be
