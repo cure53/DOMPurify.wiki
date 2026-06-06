@@ -1,37 +1,119 @@
-This page explains what DOMPurify is meant for, what it protects against and what it cannot (yet) cover.
+This page explains what DOMPurify is meant for, what it protects against, what it cannot (yet) cover, and which tags and attributes you should think very hard about before adding to the allow-list.
+
+> *Last modernized: 2026. Earlier dated annotations (2015–2023) have been folded in or removed where the underlying tech is obsolete. Current line is 3.4.x; 2.x is in legacy maintenance.*
 
 ## Overall Goals
 
-* **Be simple:** Take a string as parameter, remove anything in there that can cause XSS, return that sanitized string for safe usage.
-* **Be tolerant:** Many existing XSS filters are successful in preventing XSS but remove too much harmless markup. DOMPurify has the goal to allow as much as possible and slice out only what is capable of executing JavaScript (including JScript, VBScript, Flash, other plugin code).
-* **Be compatible:** DOMPurify aims to be as compatible as possible while still meeting the first two goals. Currently, DOMPurify is compatible with all modern browsers.
-  * `Edit Feb. 2023` DOMPurify [3.x](https://github.com/cure53/DOMPurify/tree/3.x) stopped supporting MSIE to be able to move forward. DOMPurify [2.x](https://github.com/cure53/DOMPurify/tree/2.x) still supports MSIE but might not support all latest features. 
-  * In MSIE9 and 8, DOMPurify will try to use Microsoft's `toStaticHTML()` method to produce sanitized HTML strings. 
-  * That means that DOMPurify is technically compatible with MSIE8 but we cannot make **any** guarantees about the output being secure or not.   
-  * In MSIE7 and older, DOMPurify will do nothing and degrade silently. See also: [toStaticHTML](https://msdn.microsoft.com/en-us/library/ie/cc848922%28v=vs.85%29.aspx)
-  * In MSIE7 or even 6, you have bigger problems than XSS. Believe us. 
-* **Be fast:** DOMPurify aims to show good performance but we will never prioritize performance over security or compatibility.
-* **Be open and logical:** DOMPurify will have as few lines of browser-specific witch-craft as possible. Pull requests are very welcome but will always be reviewed thoroughly and might be rejected.
+* **Be simple:** Take a string (or a DOM node / document) as input, remove anything in there that can cause XSS, and return the sanitized result for safe usage. By default you get a string back; configuration flags (`RETURN_DOM`, `RETURN_DOM_FRAGMENT`, `IN_PLACE`, `RETURN_TRUSTED_TYPE`) let you work with DOM nodes or Trusted Types instead.
+* **Be tolerant:** Many XSS filters succeed at preventing XSS but remove far too much harmless markup. DOMPurify's goal is to allow as much as possible and slice out only what is capable of executing script. The emphasis today is JavaScript; the old plugin-era execution vectors (Flash, VBScript, JScript, Java applets) are gone from the platform but are still stripped for good measure.
+* **Be compatible:** DOMPurify aims to be as compatible as possible while still meeting the first two goals. It is compatible with all modern browsers (Chrome/Edge, Firefox, Safari, and other current engines).
+  * The [3.x](https://github.com/cure53/DOMPurify/tree/3.x) line dropped Microsoft Internet Explorer to be able to move forward and use modern platform features. The old `toStaticHTML()` fallback and all IE document-mode handling are gone.
+  * The [2.x](https://github.com/cure53/DOMPurify/tree/2.x) line still exists for legacy needs but receives maintenance only — do not expect new features there.
+  * DOMPurify also runs **server-side** on a DOM implementation such as jsdom. Note that the DOM you run on becomes part of your trusted computing base: a server-side DOM can parse some constructs (for example `noscript` with scripting disabled) differently from a browser, so test the exact DOM you deploy.
+* **Be fast:** DOMPurify aims for good performance, but performance will **never** be prioritized over security or compatibility.
+* **Be open and logical:** DOMPurify carries as few lines of browser-specific witch-craft as possible. Pull requests are very welcome but are always reviewed thoroughly and may be rejected.
 
 ## Security Goals
 
-* **Prevent XSS Attacks:** DOMPurify is built to prevent XSS attacks from happening whenever you deal with user-controlled HTML in the browser. There's great server-side XSS filters too but DOMPurify is meant to be used when those are not reliable, not available or otherwise not an option. If you find a way to sneak in JavaScript or similar (JScript, VBScript, Flash and other plugin code) please let us know, that's a bug and a bypass and we will fix it!
-* **Prevent DOM Clobbering Attacks:** DOMPurify also aims to prevent DOM Clobbering Attacks. That means, if someone tries to mess up your DOM by for example using `<img src=x name=getElementById>` with user controlled HTML to overwrite your precious `document.getElementById()` method, DOMPurify will prevent that. If you find a way where this is still possible please let us know, that's a bug and a bypass and we will fix it! See also: [DOM Clobbering](https://www.slideshare.net/x00mario/in-the-dom-no-one-will-hear-you-scream), [DOM Clobbering 2](http://www.thespanner.co.uk/2013/05/16/dom-clobbering/)
-* **Prevent XSS via jQuery:** DOMPurify is aware of the "smart" HTML parsing that jQuery does and prevents jQuery-specific XSS in case you tell it to via configuration flag (`SAFE_FOR_JQUERY`). If you process user controlled HTML with jQuery methods (`$`, `$.html`, etc.), make sure you sanitize them with DOMPurify first. If you find a way around that please let us know, that's a bug and a bypass and we will fix it!  See also: [jPurify](https://github.com/cure53/jPurify)
-* **Prevent Structural Damage:** The HTML string or document returned by DOMPurify is sane HTML and doesn't miss closing tags or other bits that might ruin your website's structure or even leak data. If you find a way to do that anyway, it's a bug and we will fix it. Please let us know. See also: [Dangling Open Tags](https://lcamtuf.coredump.cx/postxss/)   
-* **Be safe from Prototype Pollution:** DOMPurify should work as expected even if the website around it is affected by a Prototype Pollution issue. We try to make sure that the properties and methods we use internally are safe and deliver reliable output. See also: [Prototype Pollution](https://portswigger.net/daily-swig/prototype-pollution-the-dangerous-and-underrated-vulnerability-impacting-javascript-applications)
+* **Prevent XSS attacks:** DOMPurify is built to prevent XSS whenever you deal with user-controlled HTML in the browser (or on a server-side DOM). Great server-side filters exist too, but DOMPurify is meant for when those are not reliable, not available, or otherwise not an option. If you find a way to sneak in script execution, that's a bug and a bypass — please report it privately through the project's [security advisories](https://github.com/cure53/DOMPurify/security/advisories) and we will fix it.
+* **Resist mutation XSS (mXSS):** A large share of modern bypasses are not "forgot to remove `<script>`" but *parse asymmetry* — markup that is inert in the tree DOMPurify inspects but becomes active after the output is serialized and reparsed. DOMPurify defends this class by checking every node against its parent's **namespace** (HTML/SVG/MathML integrity) and, under `SAFE_FOR_XML` (default-on), by a narrow attribute-value guard that rejects comment/CDATA closers and rawtext/RCDATA closing tags hidden inside attribute values. Disabling `SAFE_FOR_XML` removes that protection — only do so for tightly constrained HTML-only use.
+* **Prevent DOM Clobbering attacks:** DOMPurify aims to prevent DOM Clobbering — markup such as `<img src=x name=getElementById>` or `<form><input name=attributes>` that shadows properties/methods on `document`, `window`, or form objects. Internals read security-critical DOM members through cached, realm-safe accessors rather than trusting named properties on live instances. Controls: `SANITIZE_DOM` (default-on) and `SANITIZE_NAMED_PROPS` (rewrites user `id`/`name` into a `user-content-` form). If you find a working clobbering vector, report it. See also: [DOM Clobbering strikes back (PortSwigger)](https://portswigger.net/research/dom-clobbering-strikes-back), [In the DOM, no one will hear you scream](https://www.slideshare.net/x00mario/in-the-dom-no-one-will-hear-you-scream).
+* **Produce output safe for common re-insertion sinks (including jQuery):** DOMPurify is aware of the "smart" HTML parsing some libraries do. The historical `SAFE_FOR_JQUERY` flag has been **removed** — this is handled by default now, so output is safe for re-insertion via jQuery's `.html()` and similar. The caveat is unchanged: sanitize *before* the value reaches the library, and never post-process the sanitized string before insertion.
+* **Prevent structural damage:** The HTML returned by DOMPurify is sane and does not drop closing tags or leak structure in ways that could break your page or exfiltrate data via dangling markup. If you find a way to break this, it's a bug. See also: [PostXSS / dangling markup](https://lcamtuf.coredump.cx/postxss/).
+* **Be safe from Prototype Pollution:** DOMPurify should behave correctly even if the surrounding application is already affected by prototype pollution. Internal config is created prototype-free, incoming config is cloned before use, and presence is tested with own-property checks rather than inherited reads. This is not hypothetical — a `|| {}` fallback that inherited from `Object.prototype` was a real default-config bypass ([CVE-2026-41238](https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp), fixed in 3.4.0), and `USE_PROFILES` array pollution was another ([GHSA-cj63-jhhr-wcxv](https://github.com/advisories/GHSA-cj63-jhhr-wcxv)). Treat "an attacker can pollute `Object.prototype`" as a realistic precondition. See also: [Prototype Pollution](https://portswigger.net/daily-swig/prototype-pollution-the-dangerous-and-underrated-vulnerability-impacting-javascript-applications).
+* **Integrate with Trusted Types:** DOMPurify supports the Trusted Types API and can return a `TrustedHTML` object (`RETURN_TRUSTED_TYPE: true`), so it can serve as the sanitizing policy behind a Trusted-Types CSP.
 
 ## Non-Goals
 
-* DOMPurify will **NOT** protect you against faulty use or flipping of markup context. If you for example take a bit of HTML, sanitize it, then throw it into an SVG or any other XML-based markup, crazy things might happen and you will likely have a bypass. If you sanitize HTML, make sure to use it in HTML. If you sanitize SVG, make sure you use it inside an SVG. Stick to the context you are working with and all will be fine!
-* DOMPurify will **NOT** protect against CSS-based XSS attacks that work in ancient IE/Mozilla/Opera browsers or similarly ancient IE document modes. If you want to prevent attacks using `@import` in `<style>` elements or `x:expression(alert(1))` in `<style>` or `style` attributes, please remove them from the allow-list using the config options! As a matter of fact, DOMPurify will not even work (a.k.a fall-back to `toStaticHTML`) in these older modes and browsers where those attacks are possible as they are considered legacy and should not be used. See also: [H5SC CSS Attacks](https://html5sec.org/?css)
-* DOMPurify will **NOT** protect you against HTTP leaks, meaning HTML that somehow requests external resources. There are too many ways of doing that and our tests showed that it cannot be done reliably. There are however plans to create a plugin that might get close to be able to do that. It is hard though.
-  * `Edit Oct. 2015` We do provide a demo hook that attempts to proxy all HTTP leaks: [source code](https://github.com/cure53/DOMPurify/blob/master/demos/hooks-proxy-demo.html)
-* DOMPurify will **NOT** protect your from anything just so. You have to actively feed it a string (or document) and will get a string (or document if you specified that via configuration flag). That result will then be clean and safe according to the goals mentioned above. Just including DOMPurify in your website or project will not do anything, you have to actually call it and work with it.
-* DOMPurify will **NOT** prevent you from XSS caused by crazy library features as for example AngularJS has. We implemented a protective coat to protect against jQuery-XSS but cannot cover all other libraries. If you are using a library that has crazy XSS vulnerabilities or you are not sure if that is the case please talk to us. See also: [JSMVCOMFG](https://www.slideshare.net/x00mario/jsmvcomfg-to-sternly-look-at-javascript-mvc-and-templating-frameworks), [mustache-security](https://code.google.com/p/mustache-security/), [jPurify](https://github.com/cure53/jPurify)
-   * `Edit Oct. 2015` We provide a configuration flag called `SAFE_FOR_TEMPLATES` now. It aggressively scrubs `{{` and `<%` expressions.
-   * `Edit May 2017` We are aware that there are crazy client-side frameworks that [enable JavaScript execution from attributes where this should really not happen](https://github.com/google/security-research-pocs/blob/master/script-gadgets/Breaking_XSS_mitigations_via_Script_Gadgets_BHUSA.pdf). And so should you be. We cannot and will not protect against these edge cases but we are happy to help evaluating together with you and check if you are affected and what to do if so. Please send a ticket our way if you aren't 100% sure. 
+* **Markup context flipping:** DOMPurify will **NOT** protect you against feeding HTML-sanitized output into a different markup context. If you sanitize HTML and then drop it into SVG, MathML, an XML document, an attribute value, or a rawtext element (`<style>`, `<textarea>`, `<noscript>`…), strange and exploitable things can happen. Sanitize for the exact sink you use, and keep HTML in HTML, SVG in SVG.
+* **CSS-based attacks:** DOMPurify is not a CSS sanitizer. `<style>` and `style` are removed by default; if you allow them back, be aware DOMPurify does not stop CSS-based data exfiltration (attribute-selector + resource-URL tricks), and it certainly will not chase the long-dead `expression()`-style legacy-engine attacks. If you allow CSS, you own the CSS risk. See also: [H5SC CSS Attacks](https://html5sec.org/?css).
+* **HTTP leaks:** DOMPurify will **NOT** reliably stop HTML that requests external resources (tracking pixels, prefetch, etc.). There are too many ways to do it. A demo hook that attempts to proxy/neuter such leaks is provided as a starting point: [hooks-proxy-demo.html](https://github.com/cure53/DOMPurify/blob/main/demos/hooks-proxy-demo.html).
+* **Doing anything passively:** DOMPurify will **NOT** protect you just by being present. You must actually call it on a string or node and use its return value. Including the script and never invoking it does nothing.
+* **XSS via "script gadget" framework features:** DOMPurify will **NOT** save you from client-side frameworks that re-enable script execution from otherwise-inert attributes (the classic AngularJS case, and others since). AngularJS itself is end-of-life, but the *script-gadget* class persists across templating/hydration frameworks. The `SAFE_FOR_TEMPLATES` flag aggressively scrubs `{{ … }}`, `${ … }`, and `<% … %>` expressions for the case where sanitized HTML is fed into a client-side template engine — but treat it as a last resort (the safer design is to not pass user HTML through a second interpreter at all), and note its own history of edge bugs ([CVE-2025-26791](https://nvd.nist.gov/vuln/detail/CVE-2025-26791)). See also: [Script Gadgets (BHUSA)](https://github.com/google/security-research-pocs/blob/master/script-gadgets/Breaking_XSS_mitigations_via_Script_Gadgets_BHUSA.pdf), [JSMVCOMFG](https://www.slideshare.net/x00mario/jsmvcomfg-to-sternly-look-at-javascript-mvc-and-templating-frameworks).
+
+---
+
+## Dangerous tags and attributes: think twice before allow-listing
+
+DOMPurify's secure **defaults are the product**. Most application-specific
+bypasses are born the moment someone widens the allow-list (`ADD_TAGS`,
+`ADD_ATTR`, `ADD_URI_SAFE_ATTR`, `ALLOWED_TAGS`/`ALLOWED_ATTR`,
+`CUSTOM_ELEMENT_HANDLING`, …) to admit something on the list below.
+
+It helps to separate two kinds of danger, because they deserve different
+caution:
+
+* **Honest foot-guns** — dangerous in an *obvious, local, developer-controllable*
+  way. An allowed `<iframe>` is risky and you know it; DOMPurify still sanitizes
+  the element and its attributes, and the contract holds ("I accepted this risk
+  knowingly").
+* **Hidden landmines** — dangerous in a *non-obvious or unmitigatable* way: the
+  hazard lives somewhere the developer can't see or fix, often *after* the
+  sanitizer has finished. `<selectedcontent>` (the engine re-injects content
+  post-walk) and `iframe srcdoc` (the value is a whole un-sanitized document)
+  are landmines, not foot-guns.
+
+A guiding principle: **the allow-list governs what is *kept*; it does not, and
+should not, govern whether kept output can *execute*.** When allowing a tag
+means DOMPurify can no longer guarantee the kept element is free of live
+handlers no matter how well it does its job, prefer to keep it forbidden — or,
+if you support it, gate it behind a conspicuously-named unsafe flag rather than
+the generic `ADD_TAGS` path.
+
+### Tags
+
+| Tag | Default | Why it's dangerous | If you must allow it |
+|---|---|---|---|
+| `selectedcontent` | forbidden | **Landmine.** The customizable-select engine *re-clones* the selected `<option>`'s subtree into it, synchronously and **after** DOMPurify has walked the tree, so an allowed one can carry handlers the walk already cleaned. Forbidden by default since 3.4.5. | Don't. If you genuinely need it, empty its children post-walk and re-verify on every engine release. Strongly consider leaving it forbidden. |
+| `iframe` | forbidden | Embedding/navigation primitive; `src=javascript:` historically, and `srcdoc` opens a full nested document (see below). Sandbox attributes are easy to get wrong. | Pin `src` to an allow-listed origin via `ALLOWED_URI_REGEXP`; do **not** also allow `srcdoc`. |
+| `object`, `embed` | forbidden | Load and render arbitrary external content; `data=`/`src=` navigation; legacy plugin surface. | Avoid. If unavoidable, constrain `data`/`type` tightly. |
+| `base` | forbidden | A single `<base href>` rewrites **every relative URL** in the document — resource loads, link targets, form actions — turning benign relative URLs into attacker-controlled ones. `<base target>` is similar for navigation. | Almost never allow. There is rarely a safe reason in sanitized content. |
+| `form` | **allowed** | DOM-clobbering vector (named children shadow form/`document` properties); `action`/`formaction` are navigation sinks; a clobbered form can be reached via external `form=` association. | Keep `SANITIZE_DOM` on; consider `SANITIZE_NAMED_PROPS`; scrutinize `action`/`formaction`. |
+| `meta` | forbidden | `http-equiv="refresh"` redirects; `charset` switching can change how later bytes decode (an mXSS lever). | Avoid. If you need one specific meta, hard-restrict `http-equiv`/`charset`. |
+| `link` | forbidden | `rel=stylesheet` (CSS injection), `rel=preload`/`prefetch`/`dns-prefetch` (leaks, request smuggling-ish), `imagesrcset`. | Avoid; if needed, restrict `rel` and the URL. |
+| `style`, inline `<style>` | forbidden | CSS injection: data exfiltration via attribute selectors + resource URLs; rawtext breakout (`</style>` smuggling). Not script, but real. | Only for trusted-ish CSS; you own the CSS-exfiltration risk. |
+| `noscript` | forbidden | Parses differently with scripting enabled vs disabled (browser vs typical server-side DOM); a classic mXSS/parse-asymmetry footgun. | Avoid, especially server-side. |
+| `template` | forbidden | Holds inert content that is parsed/handled differently from live DOM; deferred materialization. | Avoid unless you understand the inert-content model. |
+| `math`, `svg` | **allowed** | Foreign content: namespace confusion and integration points (`foreignObject`, `annotation-xml`) are where much mXSS lives. Allowed because they're legitimately useful — the danger is *mixing* namespaces. | Fine to keep, but never disable the namespace check; HTML-only apps can use `USE_PROFILES: { html: true }`. |
+| custom elements (`<x-…>`) | forbidden | Lifecycle reactions, framework hydration, and `is=` customized built-ins can add behavior after sanitization. A permissive `CUSTOM_ELEMENT_HANDLING` (e.g. `tagNameCheck: /.*/`) is a broad escape hatch. | Use narrow, tag-specific `tagNameCheck`/`attributeNameCheck`; keep `allowCustomizedBuiltInElements: false`. |
+
+### Attributes
+
+| Attribute(s) | Why it's dangerous | If you must allow it |
+|---|---|---|
+| `on*` (every event handler) | Direct script execution. | Never allow-list these. |
+| `srcdoc` (on `iframe`) | **Landmine — "people think it's safe because it's just an attribute."** Its value is a complete HTML document parsed in a nested context, and DOMPurify does **not** recurse into it. With `iframe`+`srcdoc` allowed, `<iframe srcdoc="<img src=x onerror=alert(1)>">` executes. (`SAFE_FOR_XML` only incidentally catches `srcdoc` values containing rawtext closers like `</script>`; `onerror`/`onload` payloads pass.) | Don't allow `srcdoc`. If you truly must, sanitize the inner document yourself, separately, before composing it. |
+| URL sinks: `href`, `src`, `xlink:href`, `action`, `formaction`, `data`, `poster`, `background`, `ping`, `cite`, `srcset`/`imagesrcset` | Carry executable/navigational schemes (`javascript:`, `data:`, `vbscript:`) or fetch attacker URLs; `srcset` can dodge naive `src`-only checks. | Allow-listing a URL attribute must **not** skip URI validation. Don't add them to `ADD_URI_SAFE_ATTR` unless they truly never become URLs. |
+| `style` | Inline CSS — exfiltration and legacy-engine `expression()`. | Avoid; you own the CSS risk. |
+| `is` | Turns a benign built-in into a customized built-in element with attached behavior. | Avoid unless your custom-element policy is narrow. |
+| `id`, `name` | DOM clobbering (and `name` on form children clobbers form properties). | Use `SANITIZE_NAMED_PROPS`; keep `SANITIZE_DOM` on. |
+| `autofocus` (+ a handler / `tabindex`) | Auto-triggers focus, which can fire an `onfocus` handler without user interaction — an *execution amplifier* (this shape appeared in the CVE-2026-41238 default-config bypass). | Don't pair with handler attributes; treat as suspicious. |
+| `target` | `target=_blank` reverse-tabnabbing via `window.opener`; `<base target>` redirects navigation. | Add `rel="noopener"` semantics downstream; restrict. |
+| `dirname` | Smuggles extra form field values on submit. | Avoid on form controls. |
+| `xmlns`, namespace declarations | Foreign-content / namespace confusion. | Don't allow arbitrary namespace declarations. |
+| custom `data-*` you later treat as a sink | DOMPurify can't know your app reads `data-target` as a URL or HTML. If it does, you've created a sink it never validated. | Don't read user-controlled `data-*` as URLs/HTML without your own validation. |
+
+### Config flags that widen this surface
+
+Require a *reason* for each of these before accepting a non-default config, and
+re-read the dedicated foot-guns checklist on the **Attack Classes** page:
+`ADD_TAGS`, `ADD_ATTR`, `ADD_URI_SAFE_ATTR`, `ADD_DATA_URI_TAGS`,
+`ALLOW_UNKNOWN_PROTOCOLS`, a loosened `ALLOWED_URI_REGEXP`,
+`CUSTOM_ELEMENT_HANDLING`, `SAFE_FOR_XML: false`, `SANITIZE_DOM: false`,
+`SANITIZE_NAMED_PROPS: false`, `WHOLE_DOCUMENT: true`. `FORBID_TAGS`/`FORBID_ATTR`
+always win over the `ADD_*` equivalents — rely on that when in doubt.
+
+> **Rule of thumb:** if allowing a tag or attribute means the *engine*, a
+> *second parser*, or *your own later code* — not DOMPurify — decides whether the
+> output executes, that item belongs on this list. Prefer secure defaults;
+> widen the allow-list narrowly, deliberately, and with tests against the actual
+> sink you use.
+
+---
 
 ## Will DOMPurify help in my specific case?
 
-We don't know that. But we are usually quite nice and you can just file a ticket and ask us :) Better ask and be sure than guess and be vulnerable.
+Possibly! When in doubt, ask — better to ask and be sure than to guess and be
+vulnerable. Use the issue tracker for questions and configuration help, and the
+project's [security advisories](https://github.com/cure53/DOMPurify/security/advisories)
+for anything that looks like an actual bypass (please report those privately).
