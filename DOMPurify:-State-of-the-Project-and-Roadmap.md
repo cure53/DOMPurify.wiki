@@ -1,0 +1,150 @@
+# DOMPurify: State of the Project and Roadmap
+
+A birds-eye assessment of where DOMPurify stands across every dimension that
+matters for a security-critical, very widely deployed sanitizer, followed by a
+near/mid/long-term roadmap. Written at v3.4.x, just after the legacy-browser
+coverage work landed.
+
+## Part 1 - Aspect-by-aspect assessment
+
+| # | Aspect | Status | One-line read |
+|---|--------|--------|---------------|
+| 1 | Core sanitization and security research | Excel | The differentiator: deep mXSS/namespace/clobbering defenses, active frontier hardening |
+| 2 | Supply-chain and release integrity | Excel | Sigstore + SLSA + scorecard + CodeQL + osv + pinned actions + signed tags |
+| 3 | Zero runtime dependencies | Excel | No third-party runtime code in the trust boundary |
+| 4 | Environment and browser test breadth | Excel | jsdom (Node 20-26), Playwright 3 engines x 3 OS, and now older-engine snapshots |
+| 5 | Packaging, modules, and types | Excel | CJS + ESM + UMD, dual typings, exports map, cross-module consumption harness |
+| 6 | Governance and disclosure | Excel | SECURITY.md, bug bounty, PGP, CoC, CODEOWNERS, templates, dependabot |
+| 7 | CI/CD pipeline | Solid | Skip-mirroring and required-checks correct; one redundancy left (browsers x 5 Node) |
+| 8 | Documentation | Solid | Strong README + wiki; some updates drafted-not-published; no generated API reference |
+| 9 | API/config design and Trusted Types | Solid | Mature surface incl. RETURN_TRUSTED_TYPE; large config = power and foot-guns |
+| 10 | Code-coverage visibility | Gap | Many tests, but no coverage measurement (no c8/nyc/istanbul) |
+| 11 | Performance and DoS resistance | Gap | No benchmark suite or pathological-input guard tests; relevant given known DoS cases |
+| 12 | Native Sanitizer API strategy | Gap (strategic) | The biggest forward question; no documented positioning yet |
+| 13 | Edge-case hardening backlog | Tracked | A few browser-only items identified but not yet fixed or formally classed |
+| 14 | Metadata freshness | Quick fix | npm `description` still claims IE 10+ support, dropped on 3.x |
+| 15 | Continuity / bus factor | Watch | Maintainer-centric; manual publish is deliberate but a single point |
+
+### Where you already excel (keep doing this)
+
+**Core security and research.** This is the moat. The allowlist model, namespace
+integrity, the mXSS/clobbering/template defenses, and the ongoing IN_PLACE and
+parser-mutation hardening are work almost no other library does at this depth.
+The attack-classes catalog and threat-model docs make the reasoning legible.
+
+**Supply-chain security.** This is genuinely best-in-class for an OSS library:
+Sigstore-signed artifacts, SLSA provenance, GPG-signed annotated tags, OSSF
+Scorecard, CodeQL, dependency-review, osv-scanner, SHA-pinned actions, and a
+hardened, deliberately-manual npm publish with a written rationale. Most
+projects of this reach do a fraction of this.
+
+**Zero runtime dependencies.** For a security boundary, the empty runtime
+dependency tree is a feature in itself: nothing to audit, nothing to get
+compromised upstream.
+
+**Test breadth.** jsdom across five Node versions, real-browser coverage on
+three engines and three OSes, a fuzzer, and now a Playwright-only older-engine
+matrix. The new legacy coverage is strategically well-timed (see roadmap).
+
+**Packaging and types.** Dual CJS/ESM with matched type declarations, a proper
+exports map, source maps, and a dedicated harness that verifies consumption
+across CommonJS, ESM, and nodenext resolution. This prevents a whole class of
+"works in my bundler" breakage.
+
+### Gaps and what closing them looks like
+
+**Code-coverage visibility (#10).** You have a large suite but no signal on which
+branches and config permutations it actually exercises. Add `c8` over the jsdom
+runner and publish a report (non-gating at first). For a sanitizer, the useful
+artifact is per-config-path coverage, not a headline percent: it tells you which
+option combinations are untested, which is exactly where bypasses hide.
+
+**Performance and DoS resistance (#11).** There is no benchmark harness and no
+pathological-input guard. Given that catastrophic-input cases exist (deeply
+nested structures, reparse blow-ups) and the library runs on hundreds of
+millions of inputs, this is the clearest tooling gap. Add a small benchmark
+(representative payloads, tracked over time) plus a set of complexity/DoS test
+cases with hard time bounds, and decide whether opt-in depth/size limits belong
+in the API.
+
+**Native Sanitizer API strategy (#12).** The platform now does a baseline of what
+DOMPurify does. It is not Baseline yet (Safari pending), so DOMPurify remains the
+required fallback today, but the trajectory is clear. The project needs an
+explicit, documented stance: the canonical feature-detect-and-fallback snippet,
+a differential-testing relationship with the native API, and a decision on
+whether to offer a "use native where present" thin mode. Framed well, the native
+API is not a threat - it is what makes the legacy and server-side roles more
+clearly DOMPurify's for the long haul.
+
+**Edge-case hardening backlog (#13).** A handful of browser-only items are
+identified but not yet resolved or formally classified (e.g. customizable-select
+re-mirroring, a reaction-driven attribute re-arm, a WebKit reparse DoS). Each
+needs a decision: fix, or document as an explicit non-goal with rationale.
+Leaving them in limbo is the only real risk.
+
+**Metadata freshness (#14).** The npm `description` still advertises IE 10+; the
+3.x line dropped MSIE. A one-line fix that affects what every npm visitor reads.
+
+**Continuity (#15).** The manual-publish-from-laptop model is well-reasoned for
+its threat model, but it concentrates release capability in one person. A written
+continuity plan (backup signer/publisher, documented key recovery) is cheap
+insurance and does not require automating publish.
+
+## Part 2 - Roadmap
+
+### Near-term (this release cycle: 3.4.x / 3.5)
+
+- Land the CI efficiency change: run the three browser engines on one Node in the
+  `install` matrix, jsdom on all of them (no coverage loss, big minutes win).
+- Fix the npm `description` to match actual support (drop the IE claim).
+- Publish the drafted wiki updates (Security Goals and Threat Model, Attack
+  Classes and Bypass History) so the public threat model matches the code.
+- Add `c8` coverage reporting as a non-gating CI artifact.
+- Triage the edge-case backlog: for each item, ship a fix or record an explicit
+  non-goal with reasoning in the threat-model doc.
+
+### Mid-term (3.5 / 3.6)
+
+- Stand up a performance and DoS harness: tracked benchmarks plus pathological
+  inputs with time bounds; evaluate opt-in depth/size limits.
+- Differential fuzzing against the native Sanitizer API where it ships. This is
+  both a correctness oracle and a research goldmine: every divergence between
+  DOMPurify and `setHTML()` is either a DOMPurify finding or a spec finding.
+- Formalize the server-side support matrix: jsdom as supported, an explicit
+  stance on happy-dom, and documented guarantees (and non-guarantees) for
+  Node-side sanitization.
+- Config-safety guidance in the product, not just the wiki: optional warnings for
+  known-dangerous option combinations, building on the dangerous-tags work.
+- Publish the native-API interop story: the canonical fallback pattern and, if
+  warranted, a "native when available" mode.
+
+### Long-term (the next era)
+
+- Position DOMPurify for the post-Baseline world. When Safari ships and the
+  native API approaches Baseline, DOMPurify's enduring roles are: (a) the
+  polyfill/fallback for the long tail of older browsers - which the new legacy
+  testing now lets you prove you support; (b) the server-side sanitizer, where
+  there is no native API; (c) the advanced, extensible option (hooks, profiles,
+  custom-element handling, richer config the native API does not expose); and
+  (d) a conformance oracle for the native API, given the team's standards role.
+- Consider a thin "DOMPurify over native" build for environments that have the
+  native API, trading bundle size for delegation while keeping the DOMPurify
+  configuration ergonomics consumers already depend on.
+- Invest in sustainability: a small maintainer group and a continuity plan, so
+  the project's security guarantees outlive any single person, funded through the
+  existing sponsorship and bounty channels.
+- Keep the research edge sharp. New surfaces keep arriving (customizable-select,
+  declarative shadow DOM, evolving foreign-content rules); being first to
+  understand and defend them is what keeps DOMPurify the reference sanitizer.
+
+## One-paragraph synthesis
+
+DOMPurify is in an unusually strong state: the security core, supply chain, and
+distribution are all at or near best-in-class, and the recent work closed the
+remaining test-coverage and CI gaps. The open items are now mostly
+forward-looking rather than remedial - coverage and performance visibility,
+formalizing the edge-case backlog, and above all defining the project's role
+alongside a native Sanitizer API that is arriving but not yet universal. The
+legacy-browser work was well-timed: the clearest long-term value of DOMPurify is
+precisely the places the platform will not reach for years (old browsers and the
+server), and you can now demonstrate coverage there.
