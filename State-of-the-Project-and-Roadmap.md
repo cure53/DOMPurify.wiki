@@ -2,8 +2,8 @@
 
 A birds-eye assessment of where DOMPurify stands across every dimension that
 matters for a security-critical, very widely deployed sanitizer, followed by a
-near/mid/long-term roadmap. Written at v3.4.x, just after the legacy-browser
-coverage work landed.
+near/mid/long-term roadmap. Written at v3.4.9, just after the legacy-browser
+testing and the local code-coverage tooling landed.
 
 ## Part 1 - Aspect-by-aspect assessment
 
@@ -18,7 +18,7 @@ coverage work landed.
 | 7 | CI/CD pipeline | Solid | Skip-mirroring and required-checks correct; one redundancy left (browsers x 5 Node) |
 | 8 | Documentation | Solid | Strong README + wiki; some updates drafted-not-published; no generated API reference |
 | 9 | API/config design and Trusted Types | Solid | Mature surface incl. RETURN_TRUSTED_TYPE; large config = power and foot-guns |
-| 10 | Code-coverage visibility | Gap | Many tests, but no coverage measurement (no c8/nyc/istanbul) |
+| 10 | Code-coverage visibility | Solid | Local `npm run coverage` (istanbul); per-config-path line/branch report, ~91% / 86.5% stmt/branch in jsdom |
 | 11 | Performance and DoS resistance | Gap | No benchmark suite or pathological-input guard tests; relevant given known DoS cases |
 | 12 | Native Sanitizer API strategy | Gap (strategic) | The biggest forward question; no documented positioning yet |
 | 13 | Edge-case hardening backlog | Tracked | A few browser-only items identified but not yet fixed or formally classed |
@@ -53,11 +53,24 @@ across CommonJS, ESM, and nodenext resolution. This prevents a whole class of
 
 ### Gaps and what closing them looks like
 
-**Code-coverage visibility (#10).** You have a large suite but no signal on which
-branches and config permutations it actually exercises. Add `c8` over the jsdom
-runner and publish a report (non-gating at first). For a sanitizer, the useful
-artifact is per-config-path coverage, not a headline percent: it tells you which
-option combinations are untested, which is exactly where bypasses hide.
+**Code-coverage visibility (#10) - closed.** There is now a local `npm run coverage`
+script: an istanbul-instrumented build runs the jsdom suite and writes a
+self-hosted HTML line/branch report (no third-party service, and deliberately not
+wired into CI, so it stays a developer tool rather than a gate). It is documented
+in the README. Driven the intended way - toward untested config permutations
+rather than a headline number - a focused batch of roughly 30 tests lifted jsdom
+coverage from 86.4% / 81.6% to about 91% / 86.5% statements/branches. Those tests
+closed the reachable gaps in `utils.ts` (the `stringifyValue` input-coercion path)
+and `purify.ts` (the user-supplied Trusted Types policy config and its
+re-entrancy guard, the `forceKeepAttr`/`keepAttr` hook decisions, the
+noscript/noembed fallback-mXSS guard, `isValidAttribute`, and several config
+branches), several of which double as genuine regression tests. What the jsdom
+report cannot reach is now well understood and not a true blind spot: the
+browser-only paths (global Trusted Types `getAttributeType`, `<form>` clobbering,
+shadow DOM), which the Playwright run exercises functionally, and a small set of
+dead/defensive arms (no-`Reflect` polyfills, guarded-unreachable switch cases).
+The one optional next step is merging the Playwright run's coverage so those
+browser-only paths also appear in the number.
 
 **Performance and DoS resistance (#11).** There is no benchmark harness and no
 pathological-input guard. Given that catastrophic-input cases exist (deeply
@@ -99,7 +112,10 @@ insurance and does not require automating publish.
 - Fix the npm `description` to match actual support (drop the IE claim).
 - Publish the drafted wiki updates (Security Goals and Threat Model, Attack
   Classes and Bypass History) so the public threat model matches the code.
-- Add `c8` coverage reporting as a non-gating CI artifact.
+- Done: local code-coverage reporting via `npm run coverage` (istanbul-instrumented
+  jsdom run, self-hosted HTML, deliberately not in CI). Optional follow-up: merge
+  the Playwright run's coverage so the browser-only paths (Trusted Types,
+  clobbering, shadow DOM) count too.
 - Triage the edge-case backlog: for each item, ship a fix or record an explicit
   non-goal with reasoning in the threat-model doc.
 
@@ -142,7 +158,7 @@ insurance and does not require automating publish.
 DOMPurify is in an unusually strong state: the security core, supply chain, and
 distribution are all at or near best-in-class, and the recent work closed the
 remaining test-coverage and CI gaps. The open items are now mostly
-forward-looking rather than remedial - coverage and performance visibility,
+forward-looking rather than remedial - performance visibility,
 formalizing the edge-case backlog, and above all defining the project's role
 alongside a native Sanitizer API that is arriving but not yet universal. The
 legacy-browser work was well-timed: the clearest long-term value of DOMPurify is
