@@ -1,4 +1,4 @@
-# State of the Project and Roadmap
+State of the Project and Roadmap
 
 A birds-eye assessment of where DOMPurify stands across every dimension that
 matters for a security-critical, very widely deployed sanitizer, followed by a
@@ -18,11 +18,11 @@ testing and the local code-coverage tooling landed.
 | 7 | CI/CD pipeline | Solid | Skip-mirroring and required-checks correct; one redundancy left (browsers x 5 Node) |
 | 8 | Documentation | Solid | Strong README + wiki; some updates drafted-not-published; no generated API reference |
 | 9 | API/config design and Trusted Types | Solid | Mature surface incl. RETURN_TRUSTED_TYPE; large config = power and foot-guns |
-| 10 | Code-coverage visibility | Solid | Local `npm run coverage` (istanbul); per-config-path line/branch report, ~91% / 86.5% stmt/branch in jsdom |
+| 10 | Code-coverage visibility | Done | Local `npm run coverage` (istanbul); per-config-path line/branch report, ~91% / 86.5% stmt/branch in jsdom |
 | 11 | Performance and DoS resistance | Gap | No benchmark suite or pathological-input guard tests; relevant given known DoS cases |
-| 12 | Native Sanitizer API strategy | Gap (strategic) | The biggest forward question; no documented positioning yet |
+| 12 | Native Sanitizer API strategy | Solid | DOMPurify inspired the spec and a maintainer co-authors it; README positions it. Open: a user-facing fallback snippet |
 | 13 | Edge-case hardening backlog | Tracked | A few browser-only items identified but not yet fixed or formally classed |
-| 14 | Metadata freshness | Quick fix | npm `description` still claims IE 10+ support, dropped on 3.x |
+| 14 | Metadata freshness | Done | npm `description` rewritten to drop the stale IE 10+/Opera enumeration; lands on next publish |
 | 15 | Continuity / bus factor | Watch | Maintainer-centric; manual publish is deliberate but a single point |
 
 ### Where you already excel (keep doing this)
@@ -80,14 +80,18 @@ millions of inputs, this is the clearest tooling gap. Add a small benchmark
 cases with hard time bounds, and decide whether opt-in depth/size limits belong
 in the API.
 
-**Native Sanitizer API strategy (#12).** The platform now does a baseline of what
-DOMPurify does. It is not Baseline yet (Safari pending), so DOMPurify remains the
-required fallback today, but the trajectory is clear. The project needs an
-explicit, documented stance: the canonical feature-detect-and-fallback snippet,
-a differential-testing relationship with the native API, and a decision on
-whether to offer a "use native where present" thin mode. Framed well, the native
-API is not a threat - it is what makes the legacy and server-side roles more
-clearly DOMPurify's for the long haul.
+**Native Sanitizer API strategy (#12).** This is a strength, not a gap. DOMPurify
+inspired the HTML Sanitizer API, a maintainer co-authors the spec, and the README
+already references the relationship. The native API is shipping in several
+browsers but is not Baseline yet (Safari pending), so DOMPurify remains the
+required fallback today, the server-side sanitizer where there is no native API,
+and the advanced, extensible option (hooks, profiles, custom-element handling)
+that the native surface does not expose. The native API is not a threat - it is
+what makes those enduring roles clearer. What is still open is user-facing rather
+than strategic: a canonical feature-detect-and-fallback snippet in the docs,
+optional differential testing against the native API as a correctness oracle, and
+a decision on whether a "use native where present" thin mode is worth offering.
+None of that blocks anything; the positioning itself is settled and authoritative.
 
 **Edge-case hardening backlog (#13).** A handful of browser-only items are
 identified but not yet resolved or formally classified (e.g. customizable-select
@@ -95,8 +99,11 @@ re-mirroring, a reaction-driven attribute re-arm, a WebKit reparse DoS). Each
 needs a decision: fix, or document as an explicit non-goal with rationale.
 Leaving them in limbo is the only real risk.
 
-**Metadata freshness (#14).** The npm `description` still advertises IE 10+; the
-3.x line dropped MSIE. A one-line fix that affects what every npm visitor reads.
+**Metadata freshness (#14) - resolved.** The npm `description` advertised IE 10+
+and a dated Opera/Blink/WebKit enumeration, while 3.x dropped MSIE and the build
+targets no longer include IE at all. It has been rewritten to drop the stale
+browser list and note Node.js (via jsdom) support, in DOMPurify's own voice. The
+change is to `package.json`, so it reaches npm on the next publish.
 
 **Continuity (#15).** The manual-publish-from-laptop model is well-reasoned for
 its threat model, but it concentrates release capability in one person. A written
@@ -109,7 +116,8 @@ insurance and does not require automating publish.
 
 - Land the CI efficiency change: run the three browser engines on one Node in the
   `install` matrix, jsdom on all of them (no coverage loss, big minutes win).
-- Fix the npm `description` to match actual support (drop the IE claim).
+- Done: corrected the npm `description` (dropped the stale IE 10+/Opera claim, noted
+  Node.js via jsdom); lands on the next publish.
 - Publish the drafted wiki updates (Security Goals and Threat Model, Attack
   Classes and Bypass History) so the public threat model matches the code.
 - Done: local code-coverage reporting via `npm run coverage` (istanbul-instrumented
@@ -158,9 +166,10 @@ insurance and does not require automating publish.
 DOMPurify is in an unusually strong state: the security core, supply chain, and
 distribution are all at or near best-in-class, and the recent work closed the
 remaining test-coverage and CI gaps. The open items are now mostly
-forward-looking rather than remedial - performance visibility,
-formalizing the edge-case backlog, and above all defining the project's role
-alongside a native Sanitizer API that is arriving but not yet universal. The
+forward-looking rather than remedial - performance visibility and
+formalizing the edge-case backlog. The project's role alongside the arriving but
+not-yet-universal native Sanitizer API is already well defined, through a
+maintainer's co-authorship of the spec itself. The
 legacy-browser work was well-timed: the clearest long-term value of DOMPurify is
 precisely the places the platform will not reach for years (old browsers and the
 server), and you can now demonstrate coverage there.
