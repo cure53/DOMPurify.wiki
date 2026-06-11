@@ -1,4 +1,4 @@
-# DOMPurify: State of the Project and Roadmap
+# State of the Project and Roadmap
 
 A birds-eye assessment of where DOMPurify stands across every dimension that
 matters for a security-critical, very widely deployed sanitizer, followed by a
