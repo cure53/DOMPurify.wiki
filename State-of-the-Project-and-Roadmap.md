@@ -3,7 +3,8 @@ State of the Project and Roadmap
 A birds-eye assessment of where DOMPurify stands across every dimension that
 matters for a security-critical, very widely deployed sanitizer, followed by a
 near/mid/long-term roadmap. Written at v3.4.9, just after the legacy-browser
-testing and the local code-coverage tooling landed.
+testing and the local code-coverage tooling landed; updated after the
+post-3.4.9 code-quality refactor run (#1473-#1475) and the CI matrix fix.
 
 ## Part 1 - Aspect-by-aspect assessment
 
@@ -15,11 +16,11 @@ testing and the local code-coverage tooling landed.
 | 4 | Environment and browser test breadth | Excel | jsdom (Node 20-26), Playwright 3 engines x 3 OS, and now older-engine snapshots |
 | 5 | Packaging, modules, and types | Excel | CJS + ESM + UMD, dual typings, exports map, cross-module consumption harness |
 | 6 | Governance and disclosure | Excel | SECURITY.md, bug bounty, PGP, CoC, CODEOWNERS, templates, dependabot |
-| 7 | CI/CD pipeline | Solid | Skip-mirroring and required-checks correct; one redundancy left (browsers x 5 Node) |
+| 7 | CI/CD pipeline | Excel | Skip-mirroring and required-checks correct; browser-suite-once-per-PR redundancy closed |
 | 8 | Documentation | Solid | Strong README + wiki; some updates drafted-not-published; no generated API reference |
 | 9 | API/config design and Trusted Types | Solid | Mature surface incl. RETURN_TRUSTED_TYPE; large config = power and foot-guns |
 | 10 | Code-coverage visibility | Done | Local `npm run coverage` (istanbul); per-config-path line/branch report, ~91% / 86.5% stmt/branch in jsdom |
-| 11 | Performance and DoS resistance | Gap | No benchmark suite or pathological-input guard tests; relevant given known DoS cases |
+| 11 | Performance and DoS resistance | Part | Benchmark harness landed (`npm run bench`, jsdom, directional); pathological-input guard tests still open |
 | 12 | Native Sanitizer API strategy | Solid | DOMPurify inspired the spec and a maintainer co-authors it; README positions it. Open: a user-facing fallback snippet |
 | 13 | Edge-case hardening backlog | Tracked | A few browser-only items identified but not yet fixed or formally classed |
 | 14 | Metadata freshness | Done | npm `description` rewritten to drop the stale IE 10+/Opera enumeration; lands on next publish |
@@ -72,13 +73,15 @@ dead/defensive arms (no-`Reflect` polyfills, guarded-unreachable switch cases).
 The one optional next step is merging the Playwright run's coverage so those
 browser-only paths also appear in the number.
 
-**Performance and DoS resistance (#11).** There is no benchmark harness and no
-pathological-input guard. Given that catastrophic-input cases exist (deeply
-nested structures, reparse blow-ups) and the library runs on hundreds of
-millions of inputs, this is the clearest tooling gap. Add a small benchmark
-(representative payloads, tracked over time) plus a set of complexity/DoS test
-cases with hard time bounds, and decide whether opt-in depth/size limits belong
-in the API.
+**Performance and DoS resistance (#11) - half closed.** The benchmark half
+landed: `npm run bench` runs seven deterministic fixture scenarios against the
+built bundle with `--json`/`--compare` for A/B runs across branches. It is
+jsdom-based and explicitly directional (jsdom overweights innerHTML
+serialization relative to browsers); it has already earned its keep by
+validating one optimization with reproduced numbers and by honestly flagging
+another as within-noise. Still open: the DoS half - pathological-input guard
+tests with hard time bounds (deeply nested structures, reparse blow-ups), and
+a decision on whether opt-in depth/size limits belong in the API.
 
 **Native Sanitizer API strategy (#12).** This is a strength, not a gap. DOMPurify
 inspired the HTML Sanitizer API, a maintainer co-authors the spec, and the README
@@ -114,8 +117,16 @@ insurance and does not require automating publish.
 
 ### Near-term (this release cycle: 3.4.x / 3.5)
 
-- Land the CI efficiency change: run the three browser engines on one Node in the
-  `install` matrix, jsdom on all of them (no coverage loss, big minutes win).
+- Done: the CI efficiency change - the three browser engines now run on one Node
+  version in the `install` matrix (the same one browser-matrix uses), jsdom on
+  all of them. 12 redundant browser suite runs dropped per PR, per-engine
+  coverage unchanged, check names stable.
+- Done: a code-quality refactor pass (#1473-#1475): public types extracted to
+  `src/types.ts` with a byte-identical runtime rebuild, duplicated defaults and
+  dead branches removed, the three big sanitizer functions decomposed (src now
+  lints with zero warnings), the benchmark harness added, and one measured
+  perf win (probe regex hoisting plus textContent-before-innerHTML ordering,
+  3-9% median on jsdom, reproduced across interleaved runs).
 - Done: corrected the npm `description` (dropped the stale IE 10+/Opera claim, noted
   Node.js via jsdom); lands on the next publish.
 - Publish the drafted wiki updates (Security Goals and Threat Model, Attack
@@ -129,8 +140,9 @@ insurance and does not require automating publish.
 
 ### Mid-term (3.5 / 3.6)
 
-- Stand up a performance and DoS harness: tracked benchmarks plus pathological
-  inputs with time bounds; evaluate opt-in depth/size limits.
+- Finish the DoS half of the performance story: pathological inputs with hard
+  time bounds on top of the existing `npm run bench` harness; evaluate opt-in
+  depth/size limits.
 - Differential fuzzing against the native Sanitizer API where it ships. This is
   both a correctness oracle and a research goldmine: every divergence between
   DOMPurify and `setHTML()` is either a DOMPurify finding or a spec finding.
@@ -166,7 +178,7 @@ insurance and does not require automating publish.
 DOMPurify is in an unusually strong state: the security core, supply chain, and
 distribution are all at or near best-in-class, and the recent work closed the
 remaining test-coverage and CI gaps. The open items are now mostly
-forward-looking rather than remedial - performance visibility and
+forward-looking rather than remedial - the DoS guard tests and
 formalizing the edge-case backlog. The project's role alongside the arriving but
 not-yet-universal native Sanitizer API is already well defined, through a
 maintainer's co-authorship of the spec itself. The
