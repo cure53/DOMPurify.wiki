@@ -10,7 +10,10 @@ The examples below are defensive test vectors. They are drawn from DOMPurify's
 regression tests, configuration tests, fuzzing work, public advisories, and
 historical sanitizer research. Not every example is itself a complete historical
 bypass. Some are reduced representatives of a bug class, some pin expected
-behavior, and some demonstrate unsafe application use.
+behavior, and some demonstrate unsafe application use. Every class documented
+here is closed in the current release; see
+[Status: known bypasses against the current release](#status-known-bypasses-against-the-current-release)
+for how that was verified and what it does and does not mean.
 
 The purpose of this page is defensive: to help developers understand why these
 inputs are dangerous, where they bite, and how to test and configure a sanitizer
@@ -1113,6 +1116,63 @@ Test these invariants:
 10. **No rawtext/RCDATA attribute breakout** through values containing
     parser-control syntax.
 11. **No timeout or stack blow-up** on adversarial nesting.
+
+---
+
+## Status: known bypasses against the current release
+
+As of DOMPurify 3.4.9, every attack class catalogued on this page has a
+corresponding defense in the shipped code, and the representative vectors for
+each class are neutralized. This was checked empirically, not asserted from
+memory: the vectors below (and the prototype-pollution variants, run with
+`Object.prototype` actively polluted) were executed against `main`, and each
+output was re-parsed and inspected for *live* dangerous nodes - executable
+`<script>`, `on*` event-handler attributes, and `javascript:` URLs in
+navigable attributes - rather than matched as strings. None survived.
+
+The classes and their current defenses:
+
+- Mutation XSS, namespace confusion, rawtext/RCDATA breakouts, foster
+  parenting, and integration-point re-entry (sections 2-7, 10) are closed by
+  the namespace-validity check, the `SAFE_FOR_XML` markup probes (including the
+  rawtext-element coverage added for CVE-2026-0540), and the depth handling.
+- DOM clobbering (section 11) is closed by the realm-safe, cached-getter
+  clobbering probe.
+- Prototype pollution as sanitizer downgrade (section 15) is closed by
+  building the internal configuration objects prototype-free
+  (`Object.create(null)`) and cloning incoming config before use, so a polluted
+  `Object.prototype` cannot inject permissive checks. This was the root of
+  CVE-2024-45801 (the `__depth` weakening) and CVE-2026-41238 (the
+  `CUSTOM_ELEMENT_HANDLING` fallback); both were verified fixed at the
+  mechanism level, not just by output.
+- Template-expression reassembly (section 13) is closed by the corrected
+  template-literal expressions (the CVE-2025-26791 regression) applied across
+  every DOM-returning path.
+- URI scheme confusion (section 17) is closed by the allow-list URI test after
+  whitespace and control-character stripping.
+- Engine-deferred mutation via `selectedcontent` (section 18, CVE-2026-47423)
+  is closed by forbidding the element unless explicitly opted in.
+
+**Important caveat on how this was verified.** The empirical run used jsdom.
+jsdom's parser is not a browser parser, and several of these classes -
+mutation XSS and namespace confusion above all - depend on real-browser parser
+behavior that jsdom does not reproduce. A clean jsdom result is necessary but
+not sufficient. The authoritative confirmation for the parser-dependent classes
+is the project's Playwright matrix across Chromium, Firefox, and WebKit (and the
+legacy-engine snapshots), which exercises these vectors in real engines. Treat
+the jsdom run documented here as the reproducible lower bound and the browser
+matrix as the real oracle.
+
+**What "no known bypass" does and does not mean.** It means the documented
+classes are closed against their known representatives in a supported release.
+It does not mean the search is over: new browser features (the
+`selectedcontent` and customizable-select work is a live example), new parser
+quirks, and new foreign-content rules keep arriving, and the next bypass class
+is usually one of those boundaries moving. The defensive invariants in the
+sections above, not a fixed payload list, are the durable regression target. If
+you find a working bypass against a supported release, report it privately
+through the project's
+[security advisories](https://github.com/cure53/DOMPurify/security/advisories).
 
 ---
 
