@@ -116,6 +116,33 @@ always win over the `ADD_*` equivalents - rely on that when in doubt.
 > widen the allow-list narrowly, deliberately, and with tests against the actual
 > sink you use.
 
+### Hooks and persistent config: subtle foot-guns
+
+These are safe by default; the danger appears only when an application opts in.
+
+* **`afterSanitize*` hooks run *after* validation.** Anything written in
+  `afterSanitizeElements` / `afterSanitizeAttributes` is **not** re-checked -
+  that is the defining purpose of an "after" hook. A hook that does
+  `node.setAttribute('href', 'javascript:…')` there re-introduces a payload
+  sanitization already removed. Put attacker-influenced values through
+  `uponSanitize*` hooks instead (they run *before* validation, so their output
+  is re-checked), or validate them yourself.
+* **Prefer `data.keepAttr` over `data.allowedAttributes[name] = true`.** Both can
+  keep an attribute from inside a hook, but writing to `allowedAttributes` is the
+  persistent-shaped tool and has repeatedly been the source of cross-call /
+  cross-element leaks. `keepAttr` (and `forceKeepAttr`) are per-element and
+  cannot leak.
+* **`ALLOWED_URI_REGEXP` runs against attacker-controlled values.** Beyond the
+  obvious "don't make it permissive": a catastrophically-backtracking ("ReDoS")
+  pattern becomes an attacker-triggerable denial of service, because the
+  attacker controls the string the regex is tested against. Supply only
+  linear-time patterns; DOMPurify cannot detect a pathological one for you.
+* **`setConfig()` makes per-call config inert.** After `setConfig()`, per-call
+  options passed to `sanitize()` are ignored by design - including
+  `TRUSTED_TYPES_POLICY: null` and a per-call `FORBID_ATTR`. Use `clearConfig()`
+  to reset (it also drops any caller-supplied Trusted Types policy), or set a
+  new persistent config.
+
 ---
 
 ## Safe and simple: recipes that are safe as shown
