@@ -934,7 +934,7 @@ template normalization.
 
 ---
 
-## 18. Engine-deferred mutation: selectedcontent and declarative partial updates
+## 18. Engine-deferred mutation: selectedcontent
 
 Some browser features create or refresh DOM subtrees after the sanitizer has
 already walked them. The `<selectedcontent>` element is a clean example:
@@ -974,9 +974,11 @@ followed by a second inspection after the engine settles.
 **Defensive invariant:** re-walk subtrees that the engine clones or defers
 ("refresh after sanitize"), or forbid such elements by default.
 
+---
+
 ## 19. Declarative partial updates (Chrome 150+)
 
-A newer member of the same class arrives with
+A newer member of a similar class as above arrives with
 [declarative partial updates](https://github.com/WICG/declarative-partial-updates)
 (shipping in Chromium-based browsers around Chrome 150). A `<template for="…">`
 does not render in place: on connection/stream — *after* a parse-time sanitizer
