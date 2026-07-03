@@ -974,7 +974,7 @@ followed by a second inspection after the engine settles.
 **Defensive invariant:** re-walk subtrees that the engine clones or defers
 ("refresh after sanitize"), or forbid such elements by default.
 
-### Declarative partial updates (Chrome 150+)
+## 19. Declarative partial updates (Chrome 150+)
 
 A newer member of the same class arrives with
 [declarative partial updates](https://github.com/WICG/declarative-partial-updates)
@@ -1022,7 +1022,7 @@ where the content lands.
 
 ---
 
-## 19. Server-side DOMs: jsdom is part of the TCB
+## 20. Server-side DOMs: jsdom is part of the TCB
 
 When DOMPurify runs server-side, the DOM implementation is part of the trusted
 computing base. A server-side sanitizer is only as accurate as the DOM it uses;
@@ -1046,7 +1046,7 @@ automatically prove browser safety.
 
 ---
 
-## 20. Configuration foot-guns checklist
+## 21. Configuration foot-guns checklist
 
 Before accepting a non-default configuration, require a reason for every one of
 these:
