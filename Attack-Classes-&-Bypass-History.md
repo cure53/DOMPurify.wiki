@@ -934,7 +934,7 @@ template normalization.
 
 ---
 
-## 18. Engine-deferred mutation: selectedcontent
+## 18. Engine-deferred mutation: selectedcontent and declarative partial updates
 
 Some browser features create or refresh DOM subtrees after the sanitizer has
 already walked them. The `<selectedcontent>` element is a clean example:
@@ -973,6 +973,52 @@ followed by a second inspection after the engine settles.
 
 **Defensive invariant:** re-walk subtrees that the engine clones or defers
 ("refresh after sanitize"), or forbid such elements by default.
+
+### Declarative partial updates (Chrome 150+)
+
+A newer member of the same class arrives with
+[declarative partial updates](https://github.com/WICG/declarative-partial-updates)
+(shipping in Chromium-based browsers around Chrome 150). A `<template for="…">`
+does not render in place: on connection/stream — *after* a parse-time sanitizer
+has finished — the engine **teleports** the template's content into a
+pre-existing element chosen by id or by a `<?…?>` processing-instruction marker,
+optionally deleting a range of existing nodes. A `patchsrc` attribute fetches
+remote markup and applies it the same way (treated as script-loading for CSP).
+
+Why this defeats a parse-time sanitizer is structural, not a parsing quirk:
+DOMPurify walks a *detached* fragment, but the patch fires later against the
+*live* tree, moving already-walked content into a context the walk never saw. It
+is the selectedcontent lesson again — mutation after the walk — with the added
+twist that the destination can be a **foreign-content** node, which turns it into
+a namespace-confusion mXSS delivery vehicle (cf.
+[§3](#3-namespace-confusion-html-svg-and-mathml-do-not-parse-the-same),
+[§4](#4-integration-points-foreign-content-can-re-enter-html),
+[§5](#5-rawtext-and-rcdata-breakouts)):
+
+```html
+<svg><?marker name="x"></svg>
+<template for="x"><style><img src onerror=alert()></style></template>
+```
+
+`<style><img …>` is inert rawtext *inside the template*, but teleporting it into
+the SVG marker and round-tripping through serialize/reparse shifts the `<style>`
+content model so the `<img onerror>` breaks out as live HTML.
+
+DOMPurify closes the delivery mechanism at the attribute layer: `for` is kept
+only on `<label>`/`<output>` and dropped everywhere else (notably
+`<template for>`), and `patchsrc` is dropped outright — both gated on
+`SAFE_FOR_XML` (default-on). The processing-instruction range markers are
+already removed by `_isUnsafeNode`. So a patch directive cannot survive into the
+output under the default configuration, and a kept `<template>` cannot be wired
+to a target. Turning `SAFE_FOR_XML` off, or re-adding these attributes from a
+hook that runs *after* validation, re-opens the vector — and, per the
+selectedcontent lesson, re-verify against the shipping engine on each release.
+
+**Defensive invariant:** treat post-sanitize *content relocation* the same as
+post-sanitize *content cloning* — the attributes that wire an element to a
+deferred DOM mutation (`for` off `<label>`/`<output>`, `patchsrc`, PI range
+markers) must not survive sanitization, because the sanitizer cannot follow
+where the content lands.
 
 ---
 
@@ -1036,6 +1082,7 @@ General review questions:
 7. Does it make sanitized output flow into another interpreter?
 8. Does it rely on a framework-specific assumption?
 9. Does it disable lexical guards that compensate for DOM parser information loss?
+10. Does it allow an element the engine mutates, clones, or teleports *after* sanitization (e.g. `template` + declarative partial updates, `selectedcontent`)?
 
 **Rule:** secure defaults are the product. Configuration is where many
 application-specific bypasses are born.
