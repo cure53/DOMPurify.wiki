@@ -12,7 +12,7 @@ historical sanitizer research. Not every example is itself a complete historical
 bypass. Some are reduced representatives of a bug class, some pin expected
 behavior, and some demonstrate unsafe application use. Every class documented
 here is closed in the current release; see
-[Status: known bypasses against the current release](#status-known-bypasses-against-the-current-release)
+[[Status: known bypasses against the current release](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#status-known-bypasses-against-the-current-release)](#status-known-bypasses-against-the-current-release)
 for how that was verified and what it does and does not mean.
 
 The purpose of this page is defensive: to help developers understand why these
@@ -23,7 +23,7 @@ so the relevant classes stay closed.
 > testing and education. Treat payloads as regression inputs for your own
 > pipeline. If you find a working bypass against a supported DOMPurify release,
 > report it privately through the project's
-> [security advisories](https://github.com/cure53/DOMPurify/security/advisories).
+> [[security advisories](https://github.com/cure53/DOMPurify/security/advisories)](https://github.com/cure53/DOMPurify/security/advisories).
 
 ---
 
@@ -53,7 +53,7 @@ DOMPurify's own tests check multiple reinsertion paths, including native
 `innerHTML`, jQuery `.html()`, and `document.write()` into an iframe. That is not
 accidental: XSS bugs often live in the gap between the tree the sanitizer
 inspected and the tree the final sink builds. The HTML spec itself
-[warns that serialize-then-reparse is not guaranteed to round-trip](https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments).
+[[warns that serialize-then-reparse is not guaranteed to round-trip](https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments)](https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments).
 
 **Rule:** sanitize for the exact sink you use, insert without post-processing,
 and test the live DOM after insertion, not just the returned string.
@@ -66,9 +66,9 @@ Mutation XSS, or mXSS, happens when markup is parsed into one DOM tree during
 sanitization but later serializes and reparses into a different, executable tree.
 The foundational write-ups for this class against DOMPurify are Michał
 Bentkowski's
-[namespace-confusion bypass](https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/)
+[[namespace-confusion bypass](https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/)](https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/)
 and Gareth Heyes'
-[follow-up comment-based bypass](https://portswigger.net/research/bypassing-dompurify-again-with-mutation-xss);
+[[follow-up comment-based bypass](https://portswigger.net/research/bypassing-dompurify-again-with-mutation-xss)](https://portswigger.net/research/bypassing-dompurify-again-with-mutation-xss);
 both are worth reading in full.
 
 Representative shape:
@@ -120,11 +120,11 @@ Representative payloads:
 The danger is not that SVG or MathML are inherently unsafe. The danger is that
 the same bytes can mean different things depending on whether the current node is
 in the HTML, SVG, or MathML namespace. Bentkowski's
-[2.0.17 bypass](https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/)
+[[2.0.17 bypass](https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/)](https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/)
 turned exactly this into XSS by mutating an element's owning namespace across a
 serialize/reparse; the fix he proposed — verifying each node against its parent's
 namespace — became DOMPurify's long-standing mitigation. A later variant for the
-[< 2.2.2 bypass](https://vovohelo.medium.com/from-svg-and-back-yet-another-mutation-xss-via-namespace-confusion-for-dompurify-2-2-2-bypass-5d9ae8b1878f)
+[[< 2.2.2 bypass](https://vovohelo.medium.com/from-svg-and-back-yet-another-mutation-xss-via-namespace-confusion-for-dompurify-2-2-2-bypass-5d9ae8b1878f)](https://vovohelo.medium.com/from-svg-and-back-yet-another-mutation-xss-via-namespace-confusion-for-dompurify-2-2-2-bypass-5d9ae8b1878f)
 showed the same idea from a different angle.
 
 Applications that only need HTML should reduce attack surface:
@@ -170,7 +170,7 @@ Payload shape:
 A sanitizer must not rely on "we are inside SVG/MathML, therefore descendants are
 foreign and inert". Integration points deliberately switch interpretation; the
 exact set is defined in the
-[HTML tree-construction spec](https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point).
+[[HTML tree-construction spec](https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point)](https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point).
 
 **Defensive invariant:** integration-point descendants must be walked and
 filtered as active HTML-capable content.
@@ -210,14 +210,14 @@ This class is especially sharp when sanitized output is placed into a rawtext or
 RCDATA wrapper after sanitization. The sanitizer may have produced safe HTML for
 an HTML sink, but the application changed the sink contract by inserting the
 result into a text-like parser state. This is the mechanism behind
-[CVE-2026-0540](https://nvd.nist.gov/vuln/detail/CVE-2026-0540)
-([VulnCheck/Fluid Attacks advisory](https://www.vulncheck.com/advisories/dompurify-xss-via-missing-rawtext-elements-in-safe-for-xml)),
+[[CVE-2026-0540](https://nvd.nist.gov/vuln/detail/CVE-2026-0540)](https://nvd.nist.gov/vuln/detail/CVE-2026-0540)
+([[VulnCheck/Fluid Attacks advisory](https://www.vulncheck.com/advisories/dompurify-xss-via-missing-rawtext-elements-in-safe-for-xml)](https://www.vulncheck.com/advisories/dompurify-xss-via-missing-rawtext-elements-in-safe-for-xml)),
 where the `SAFE_FOR_XML` attribute regex was missing some rawtext element names
-(see [§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)).
+(see [[§9](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)).
 
 Server-side parsing adds another wrinkle. In scripting-disabled or server-side
 DOM environments, `noscript` contents may be parsed as HTML rather than inert
-text (see [§19](#19-server-side-doms-jsdom-is-part-of-the-tcb)).
+text (see [[§20](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#20-server-side-doms-jsdom-is-part-of-the-tcb)](#20-server-side-doms-jsdom-is-part-of-the-tcb)).
 
 **Defensive invariant:** sanitized HTML must not be treated as safe for arbitrary
 rawtext or RCDATA wrappers. If an application places sanitized output into such
@@ -236,9 +236,9 @@ is reached, the parser may continue accepting input, but it no longer keeps
 adding descendants below the deepest node. Instead, later nodes are flattened
 into sibling positions. WebKit and Blink cap HTML-parser element nesting at
 **512** and insert deeper elements as siblings rather than children
-([WebKit bug 63082](https://bugs.webkit.org/show_bug.cgi?id=63082)); Gecko
+([[WebKit bug 63082](https://bugs.webkit.org/show_bug.cgi?id=63082)](https://bugs.webkit.org/show_bug.cgi?id=63082)); Gecko
 adopted the same "Blink-defined magic depth" for compatibility
-([Mozilla bug 256180](https://bugzilla.mozilla.org/show_bug.cgi?id=256180)).
+([[Mozilla bug 256180](https://bugzilla.mozilla.org/show_bug.cgi?id=256180)](https://bugzilla.mozilla.org/show_bug.cgi?id=256180)).
 Treat 512 as the well-known historical value, **not** as a portable security
 boundary — it is engine- and version-dependent.
 
@@ -294,7 +294,7 @@ parsers. Under Node/jsdom (parse5), a tree on the order of 8192 levels can throw
 `Maximum call stack size exceeded` during serialization — a host-side limit, not
 a browser result. Pick thresholds that exercise the parser's nesting behavior
 rather than your test harness's stack, and remember a green Node run and a green
-browser run can mean different things ([§19](#19-server-side-doms-jsdom-is-part-of-the-tcb)).
+browser run can mean different things ([[§20](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#20-server-side-doms-jsdom-is-part-of-the-tcb)](#20-server-side-doms-jsdom-is-part-of-the-tcb)).
 
 **Defensive invariant:** depth-limit behavior must not create active nodes,
 executable attributes, unsafe URLs, or namespace surprises in the final inserted
@@ -307,11 +307,11 @@ DOM. Test both known engine thresholds and deliberately oversized inputs.
 Nesting-based mXSS is the exploit class built on top of depth-limit behavior,
 foreign-content parsing, and parser repair. It is distinct from the depth limit
 itself, and it is the class behind
-[CVE-2024-47875](https://github.com/cure53/DOMPurify/security/advisories/GHSA-gx9m-whjm-85jf)
+[[CVE-2024-47875](https://github.com/cure53/DOMPurify/security/advisories/GHSA-gx9m-whjm-85jf)](https://github.com/cure53/DOMPurify/security/advisories/GHSA-gx9m-whjm-85jf)
 (reported by **@icesfont**) and the closely related
-[CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801)
+[[CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801)](https://nvd.nist.gov/vuln/detail/CVE-2024-45801)
 (special nesting bypassing the depth check, with prototype pollution able to
-weaken it — see [§15](#15-prototype-pollution-as-sanitizer-downgrade)).
+weaken it — see [[§15](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#15-prototype-pollution-as-sanitizer-downgrade)](#15-prototype-pollution-as-sanitizer-downgrade)).
 
 The relevant pattern is:
 
@@ -355,9 +355,9 @@ parser behaviors:
 A historically important detail: DOMPurify added an explicit element-nesting
 depth cap in 3.1.1 in response to these reports, then **removed it again in
 3.1.5**, having concluded that the namespace check plus the `SAFE_FOR_XML`
-attribute regex ([§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)) already close the class without a numeric cap (documented in
+attribute regex ([[§9](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)) already close the class without a numeric cap (documented in
 Kevin Mizu's
-[misconfiguration research](https://mizu.re/post/exploring-the-dompurify-library-hunting-for-misconfigurations)).
+[[misconfiguration research](https://mizu.re/post/exploring-the-dompurify-library-hunting-for-misconfigurations)](https://mizu.re/post/exploring-the-dompurify-library-hunting-for-misconfigurations)).
 Current releases therefore rely on those checks rather than a depth counter — a
 useful reminder that the defense for this class is *parse symmetry plus namespace
 integrity*, not depth alone.
@@ -450,8 +450,8 @@ This is where narrow string-level guards are legitimate. They are not a
 replacement for DOM sanitization, and they are not an attempt to parse HTML with
 regular expressions. They are pre-parser or pre-serializer tripwires for patterns
 that the DOM cannot faithfully represent after parsing. DOMPurify's own history
-makes the point concrete: when it removed the numeric depth cap in 3.1.5 ([§7](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)), it
-leaned on exactly such a lexical guard — the `SAFE_FOR_XML` attribute regex ([§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary))
+makes the point concrete: when it removed the numeric depth cap in 3.1.5 ([[§7](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)), it
+leaned on exactly such a lexical guard — the `SAFE_FOR_XML` attribute regex ([[§9](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary))
 — to keep the relevant classes closed.
 
 In other words:
@@ -502,9 +502,9 @@ if (
 This is not DOMPurify trying to sanitize HTML with a regex. It is an
 attribute-value tripwire for sequences that are dangerous precisely because the
 DOM abstraction is no longer enough. It exists because of two concrete bypasses:
-Gareth Heyes' [comment-in-attribute mXSS](https://portswigger.net/research/bypassing-dompurify-again-with-mutation-xss)
+Gareth Heyes' [[comment-in-attribute mXSS](https://portswigger.net/research/bypassing-dompurify-again-with-mutation-xss)](https://portswigger.net/research/bypassing-dompurify-again-with-mutation-xss)
 (the `(--!?|])>` half) and the missing-rawtext-element advisory
-[CVE-2026-0540](https://nvd.nist.gov/vuln/detail/CVE-2026-0540) (which extended
+[[CVE-2026-0540](https://nvd.nist.gov/vuln/detail/CVE-2026-0540)](https://nvd.nist.gov/vuln/detail/CVE-2026-0540) (which extended
 the element list in the second half).
 
 The regex catches two broad families:
@@ -590,7 +590,7 @@ Representative shape:
 ```
 
 The parser may move misplaced content outside the table structure
-([HTML spec: foster parenting](https://html.spec.whatwg.org/multipage/parsing.html#foster-parent)).
+([[HTML spec: foster parenting](https://html.spec.whatwg.org/multipage/parsing.html#foster-parent)](https://html.spec.whatwg.org/multipage/parsing.html#foster-parent)).
 A DOM-based sanitizer sees the repaired tree, not the literal source string. That
 is usually a strength, but bugs appear when sanitizer logic assumes ancestry,
 ownership, or context based on where markup appeared in the original string.
@@ -615,7 +615,7 @@ content must be tested after insertion into the real sink.
 DOM clobbering abuses named elements to shadow properties on `document`,
 `window`, forms, or other host objects — no script required. For background, see
 PortSwigger's
-[DOM clobbering strikes back](https://portswigger.net/research/dom-clobbering-strikes-back).
+[[DOM clobbering strikes back](https://portswigger.net/research/dom-clobbering-strikes-back)](https://portswigger.net/research/dom-clobbering-strikes-back).
 
 Classic primitive:
 
@@ -707,7 +707,7 @@ Naive checks such as `node instanceof Element` can fail across realms. Live node
 may also contain shadow roots, clobbered names, or unexpected getters installed
 by hostile application code. A clobbered root that cannot be safely classified
 should be rejected outright rather than processed
-([GHSA-r47g-fvhr-h676](https://github.com/cure53/DOMPurify/security/advisories) is
+([[GHSA-r47g-fvhr-h676](https://github.com/cure53/DOMPurify/security/advisories)](https://github.com/cure53/DOMPurify/security/advisories) is
 the clobbered-`form`-root example of this).
 
 **Defensive invariant:** classify nodes by DOM capability and safe accessors, not
@@ -754,7 +754,7 @@ Two related pitfalls:
   miss `RETURN_DOM`, `RETURN_DOM_FRAGMENT`, or `IN_PLACE` flows.
 - **The expression regexes themselves:** an over-narrow template-literal pattern
   was itself a bypass —
-  [CVE-2025-26791](https://nvd.nist.gov/vuln/detail/CVE-2025-26791) (incorrect
+  [[CVE-2025-26791](https://nvd.nist.gov/vuln/detail/CVE-2025-26791)](https://nvd.nist.gov/vuln/detail/CVE-2025-26791) (incorrect
   `${ ... }` handling under `SAFE_FOR_TEMPLATES`, fixed in 3.2.4).
 
 **Defensive invariant:** template scrubbing must happen after node removal and
@@ -823,7 +823,7 @@ const clean = DOMPurify.sanitize('<x-x autofocus tabindex=0 onfocus=alert(1)>');
 ```
 
 This is not hypothetical. It is essentially
-[CVE-2026-41238](https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp):
+[[CVE-2026-41238](https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp)](https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp):
 in 3.0.1–3.3.3, a `|| {}` fallback in the config parser inherited from
 `Object.prototype`, so a prior PP gadget that set `tagNameCheck`/
 `attributeNameCheck` on `Object.prototype` made DOMPurify admit arbitrary custom
@@ -833,9 +833,9 @@ by initializing prototype-free). 3.0.0 and 2.x were unaffected because they used
 
 Related prototype-pollution classes in DOMPurify's history:
 
-- [CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801) — PP used to
-  weaken the (then-present) nesting depth check ([§7](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)).
-- [GHSA-cj63-jhhr-wcxv](https://github.com/advisories/GHSA-cj63-jhhr-wcxv) —
+- [[CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801)](https://nvd.nist.gov/vuln/detail/CVE-2024-45801) — PP used to
+  weaken the (then-present) nesting depth check ([[§7](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)).
+- [[GHSA-cj63-jhhr-wcxv](https://github.com/advisories/GHSA-cj63-jhhr-wcxv)](https://github.com/advisories/GHSA-cj63-jhhr-wcxv) —
   `USE_PROFILES` `Array.prototype` pollution (fixed in 3.3.2). The array side of
   the chain matters too.
 
@@ -938,7 +938,7 @@ template normalization.
 
 Some browser features create or refresh DOM subtrees after the sanitizer has
 already walked them. The `<selectedcontent>` element is a clean example:
-[CVE-2026-47423](https://nvd.nist.gov/vuln/detail/CVE-2026-47423) /
+[[CVE-2026-47423](https://nvd.nist.gov/vuln/detail/CVE-2026-47423)](https://nvd.nist.gov/vuln/detail/CVE-2026-47423) /
 GHSA-87xg-pxx2-7hvx, where DOMPurify 3.4.4 allowed `<selectedcontent>` by default
 and Chrome (130+) "re-clones" the selected `<option>`'s subtree into it *after*
 sanitization (fixed in 3.4.5 by forbidding it unless explicitly opted in).
@@ -979,7 +979,7 @@ followed by a second inspection after the engine settles.
 ## 19. Declarative partial updates (Chrome 150+)
 
 A newer member of a similar class as above arrives with
-[declarative partial updates](https://github.com/WICG/declarative-partial-updates)
+[[declarative partial updates](https://github.com/WICG/declarative-partial-updates)](https://github.com/WICG/declarative-partial-updates)
 (shipping in Chromium-based browsers around Chrome 150). A `<template for="…">`
 does not render in place: on connection/stream — *after* a parse-time sanitizer
 has finished — the engine **teleports** the template's content into a
@@ -993,9 +993,9 @@ DOMPurify walks a *detached* fragment, but the patch fires later against the
 is the selectedcontent lesson again — mutation after the walk — with the added
 twist that the destination can be a **foreign-content** node, which turns it into
 a namespace-confusion mXSS delivery vehicle (cf.
-[§3](#3-namespace-confusion-html-svg-and-mathml-do-not-parse-the-same),
-[§4](#4-integration-points-foreign-content-can-re-enter-html),
-[§5](#5-rawtext-and-rcdata-breakouts)):
+[[§3](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#3-namespace-confusion-html-svg-and-mathml-do-not-parse-the-same)](#3-namespace-confusion-html-svg-and-mathml-do-not-parse-the-same),
+[[§4](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#4-integration-points-foreign-content-can-re-enter-html)](#4-integration-points-foreign-content-can-re-enter-html),
+[[§5](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#5-rawtext-and-rcdata-breakouts)](#5-rawtext-and-rcdata-breakouts)):
 
 ```html
 <svg><?marker name="x"></svg>
@@ -1035,7 +1035,7 @@ This matters because server-side parsing can differ from browser parsing.
 `noscript` is a common example: with scripting disabled (the usual server-side
 case), its contents parse as HTML rather than inert text. Form-based DOM
 clobbering of built-ins is the opposite case — it reproduces in browsers but
-**not** under jsdom ([§11](#11-dom-clobbering-markup-changes-object-lookups)).
+**not** under jsdom ([[§11](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#11-dom-clobbering-markup-changes-object-lookups)](#11-dom-clobbering-markup-changes-object-lookups)).
 
 ```text
 Bad assumption:  "It passed in Chrome, so the server-side sanitizer is safe."
@@ -1157,7 +1157,7 @@ Test these invariants:
 4. **No namespace surprise** after serialization and reparsing.
 5. **No template expressions** after text-node merging.
 6. **No clobbering names** when named-property isolation is expected (test
-   in-browser — jsdom cannot reproduce form clobbering, [§11](#11-dom-clobbering-markup-changes-object-lookups)/[§19](#19-server-side-doms-jsdom-is-part-of-the-tcb)).
+   in-browser — jsdom cannot reproduce form clobbering, [[§11](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#11-dom-clobbering-markup-changes-object-lookups)](#11-dom-clobbering-markup-changes-object-lookups)/[[§20](https://github.com/cure53/DOMPurify/wiki/Attack-Classes-%26-Bypass-History/_edit#20-server-side-doms-jsdom-is-part-of-the-tcb)](#20-server-side-doms-jsdom-is-part-of-the-tcb)).
 7. **No prototype-pollution downgrade** when `Object.prototype` is polluted.
 8. **No deferred clone resurrection** after engine features settle.
 9. **No depth-limit flattening bypass** at implementation thresholds such as 512
@@ -1221,7 +1221,7 @@ is usually one of those boundaries moving. The defensive invariants in the
 sections above, not a fixed payload list, are the durable regression target. If
 you find a working bypass against a supported release, report it privately
 through the project's
-[security advisories](https://github.com/cure53/DOMPurify/security/advisories).
+[[security advisories](https://github.com/cure53/DOMPurify/security/advisories)](https://github.com/cure53/DOMPurify/security/advisories).
 
 ---
 
