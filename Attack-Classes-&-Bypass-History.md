@@ -4,7 +4,8 @@ This page documents recurring attack classes that DOMPurify and other DOM-based
 HTML sanitizers have had to withstand: HTML parser mutation, namespace
 confusion, rawtext breakouts, depth-limit flattening, nesting-based mXSS, DOM
 clobbering, prototype pollution, template-expression reassembly, engine-deferred
-DOM mutation, and configuration foot-guns.
+DOM mutation, mixed document contexts on DOM-node input, hook-lifecycle gaps,
+and configuration foot-guns.
 
 The examples below are defensive test vectors. They are drawn from DOMPurify's
 regression tests, configuration tests, fuzzing work, public advisories, and
@@ -122,8 +123,8 @@ the same bytes can mean different things depending on whether the current node i
 in the HTML, SVG, or MathML namespace. Bentkowski's
 [2.0.17 bypass](https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/)
 turned exactly this into XSS by mutating an element's owning namespace across a
-serialize/reparse; the fix he proposed — verifying each node against its parent's
-namespace — became DOMPurify's long-standing mitigation. A later variant for the
+serialize/reparse; the fix he proposed - verifying each node against its parent's
+namespace - became DOMPurify's long-standing mitigation. A later variant for the
 [< 2.2.2 bypass](https://vovohelo.medium.com/from-svg-and-back-yet-another-mutation-xss-via-namespace-confusion-for-dompurify-2-2-2-bypass-5d9ae8b1878f)
 showed the same idea from a different angle.
 
@@ -183,9 +184,17 @@ Several elements switch the tokenizer into a text-like mode.
 
 Important families:
 
-- RAWTEXT-like: `script`, `style`, `iframe`, `xmp`, `noembed`, `noframes`
+- RAWTEXT-like: `script`, `style`, `iframe`, `xmp`, `noembed`, `noframes`,
+  `plaintext`
 - RCDATA-like: `textarea`, `title`
 - special-case: `noscript`, whose parsing depends on whether scripting is enabled
+
+The RAWTEXT family plus `noscript` is also the set the HTML fragment serializer
+emits *literally*: their text children are written out unescaped. That matters
+for DOM-node input, where a tree the HTML parser could never build (a rawtext
+element with an element child, or with its own end tag inside its text) can be
+handed to the sanitizer directly; see
+[§22](#22-mixed-document-contexts-dom-node-input-from-xmlxhtml-and-the-dom-api).
 
 The dangerous pattern is a closing tag embedded where the sanitizer or a later
 wrapper treats it as text, but the final parser treats it as markup.
@@ -240,7 +249,7 @@ into sibling positions. WebKit and Blink cap HTML-parser element nesting at
 adopted the same "Blink-defined magic depth" for compatibility
 ([Mozilla bug 256180](https://bugzilla.mozilla.org/show_bug.cgi?id=256180)).
 Treat 512 as the well-known historical value, **not** as a portable security
-boundary — it is engine- and version-dependent.
+boundary - it is engine- and version-dependent.
 
 Reduced shape:
 
@@ -291,14 +300,25 @@ console.assert(!container.querySelector('script'));
 
 A note on environment: very deep trees stress *recursive* serializers, not just
 parsers. Under Node/jsdom (parse5), a tree on the order of 8192 levels can throw
-`Maximum call stack size exceeded` during serialization — a host-side limit, not
+`Maximum call stack size exceeded` during serialization - a host-side limit, not
 a browser result. Pick thresholds that exercise the parser's nesting behavior
 rather than your test harness's stack, and remember a green Node run and a green
 browser run can mean different things ([§20](#20-server-side-doms-jsdom-is-part-of-the-tcb)).
 
+A related, non-mXSS hazard of deep nesting is algorithmic complexity inside
+the sanitizer itself. `KEEP_CONTENT` hoists the children of a removed element
+into its parent; up to 3.4.12 the string path did this by deep-cloning the
+shrinking subtree at every level, so a chain of nested disallowed elements cost
+O(n^2) and pinned whole subtrees in `DOMPurify.removed`. Since 3.4.13 children
+are moved rather than cloned (cloning is reserved for removal of the walk root
+itself), which is O(n) and also keeps the in-place guarantee that an original
+carrying a queued resource event is relocated and sanitized rather than left
+detached but armed. Credit: @n2duc.
+
 **Defensive invariant:** depth-limit behavior must not create active nodes,
 executable attributes, unsafe URLs, or namespace surprises in the final inserted
-DOM. Test both known engine thresholds and deliberately oversized inputs.
+DOM, and must not turn nesting depth into super-linear work. Test both known
+engine thresholds and deliberately oversized inputs, with a time bound.
 
 ---
 
@@ -311,7 +331,7 @@ itself, and it is the class behind
 (reported by **@icesfont**) and the closely related
 [CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801)
 (special nesting bypassing the depth check, with prototype pollution able to
-weaken it — see [§15](#15-prototype-pollution-as-sanitizer-downgrade)).
+weaken it - see [§15](#15-prototype-pollution-as-sanitizer-downgrade)).
 
 The relevant pattern is:
 
@@ -358,7 +378,7 @@ depth cap in 3.1.1 in response to these reports, then **removed it again in
 attribute regex ([§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)) already close the class without a numeric cap (documented in
 Kevin Mizu's
 [misconfiguration research](https://mizu.re/post/exploring-the-dompurify-library-hunting-for-misconfigurations)).
-Current releases therefore rely on those checks rather than a depth counter — a
+Current releases therefore rely on those checks rather than a depth counter - a
 useful reminder that the defense for this class is *parse symmetry plus namespace
 integrity*, not depth alone.
 
@@ -451,8 +471,8 @@ replacement for DOM sanitization, and they are not an attempt to parse HTML with
 regular expressions. They are pre-parser or pre-serializer tripwires for patterns
 that the DOM cannot faithfully represent after parsing. DOMPurify's own history
 makes the point concrete: when it removed the numeric depth cap in 3.1.5 ([§7](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)), it
-leaned on exactly such a lexical guard — the `SAFE_FOR_XML` attribute regex ([§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary))
-— to keep the relevant classes closed.
+leaned on exactly such a lexical guard - the `SAFE_FOR_XML` attribute regex ([§9](#9-the-safe_for_xml-attribute-regex-the-regex-that-admits-the-boundary)) -
+to keep the relevant classes closed.
 
 In other words:
 
@@ -613,7 +633,7 @@ content must be tested after insertion into the real sink.
 ## 11. DOM clobbering: markup changes object lookups
 
 DOM clobbering abuses named elements to shadow properties on `document`,
-`window`, forms, or other host objects — no script required. For background, see
+`window`, forms, or other host objects - no script required. For background, see
 PortSwigger's
 [DOM clobbering strikes back](https://portswigger.net/research/dom-clobbering-strikes-back).
 
@@ -646,14 +666,35 @@ Two bounding observations:
   input elsewhere in the document pointing at the form by `id`), which the
   sanitizer must account for when deciding whether a node is clobbered.
 
-A subtle internal trap: any node member the sanitizer reads or calls must be one
-the clobbering check actually covers. DOMPurify's `_isClobbered` probes
-`nodeName`, `textContent`, `removeChild`, `attributes`, `removeAttribute`,
-`setAttribute`, `namespaceURI`, `insertBefore`, `hasChildNodes`, and `nodeType` —
-so reaching for a member outside that set (for example `getAttributeNames`) on a
-distrusted node reintroduces the gap. The corollary: when a node selected for
-removal cannot be detached, **fail closed** rather than calling its own
-(clobberable) methods to "neutralize" it.
+A subtle internal trap: any node member the sanitizer reads or calls must
+either go through a cached prototype accessor or be one the clobbering check
+actually covers. DOMPurify's `_isClobbered` (as of 3.4.15) probes `nodeName`,
+`textContent`, `removeChild`, `attributes`, `removeAttribute`,
+`removeAttributeNode`, `getAttributeNode`, `setAttribute`, `namespaceURI`,
+`insertBefore`, `hasChildNodes`, `nodeType`, and `childNodes` - so reaching
+for a member outside that set (for example `getAttributeNames`) on a
+distrusted node reintroduces the gap. Two recent examples of the gap
+re-opening:
+
+- `ownerDocument` (fixed in 3.4.13): `_createNodeIterator` read
+  `root.ownerDocument` directly. On an `IN_PLACE` form root with
+  `<input name="ownerDocument">` that read returns the input,
+  `createNodeIterator.call(<input>, …)` throws "Illegal invocation", and the
+  throw landed *before* the walk's fail-closed barrier, so the caller's live
+  tree kept its armed handlers. The read now goes through the cached
+  `Node.prototype.ownerDocument` getter and the iterator is constructed inside
+  the barrier.
+- `removeAttributeNode` / `getAttributeNode` (fixed in 3.4.15): the exact-Attr
+  removal introduced for case-preserved attribute names
+  ([§22](#22-mixed-document-contexts-dom-node-input-from-xmlxhtml-and-the-dom-api))
+  reached for `element.removeAttributeNode(attr)`. A form child of that name
+  shadows the method, the call throws, and the name-based fallback lowercases
+  its lookup key and misses `ONANIMATIONSTART`. The method is now called
+  through the cached `Element.prototype` reference and both names are in the
+  clobbering probe, so such a form is removed wholesale.
+
+The corollary: when a node selected for removal cannot be detached, **fail
+closed** rather than calling its own (clobberable) methods to "neutralize" it.
 
 DOMPurify offers controls for this family:
 
@@ -667,7 +708,7 @@ DOMPurify.sanitize(dirty, { SANITIZE_NAMED_PROPS: true }); // prefix id/name
 
 A testing caveat: jsdom does **not** implement `HTMLFormElement`'s
 `LegacyOverrideBuiltIns`, so form-based clobbering of built-ins does not occur
-under jsdom at all — clobbering regressions only reproduce in a real browser.
+under jsdom at all - clobbering regressions only reproduce in a real browser.
 Run clobbering corpora in-browser and have them self-report whether the override
 is live in the current engine, so a green Node run is not mistaken for coverage.
 
@@ -707,12 +748,50 @@ Naive checks such as `node instanceof Element` can fail across realms. Live node
 may also contain shadow roots, clobbered names, or unexpected getters installed
 by hostile application code. A clobbered root that cannot be safely classified
 should be rejected outright rather than processed
-([GHSA-r47g-fvhr-h676](https://github.com/cure53/DOMPurify/security/advisories) is
-the clobbered-`form`-root example of this).
+([GHSA-r47g-fvhr-h676](https://github.com/cure53/DOMPurify/security/advisories/GHSA-r47g-fvhr-h676)
+is the clobbered-`form`-root example of this).
+
+Rejecting is not enough on its own, because the rejected tree is *live*: the
+caller built it in the page, so an `<img onerror>` inside it may already have a
+queued error event. "Throw and leave the tree as it was" therefore hands back an
+armed subtree. The 3.4.12-3.4.15 hardening run closed the remaining edges of
+that contract:
+
+- **Fail closed before every throw.** A forbidden or clobbered root is
+  neutralized (every non-allow-listed attribute stripped from the whole
+  subtree, then the root emptied) *before* the `TypeError` is thrown; a throw
+  mid-walk neutralizes the root and every subtree already detached during that
+  walk. Attribute stripping runs before detaching, so a detached original
+  cannot keep a handler that fires in page scope.
+- **Patch-linkage pre-pass.** Before the walk starts, the whole in-place tree is
+  swept once and every declarative-partial-updates linkage (`patchsrc`, `for`
+  off `<label>`/`<output>`, processing-instruction and markup-bearing comment
+  range markers) is severed, so a patch cannot fire as a microtask mid-walk and
+  inject into a region the iterator already passed (see
+  [§19](#19-declarative-partial-updates-chrome-150)). Gated on `SAFE_FOR_XML`.
+- **Removal bookkeeping is part of the security contract.** The post-walk
+  `IN_PLACE` pass neutralizes every subtree recorded in `DOMPurify.removed`. A
+  value write-back (trim, template scrubbing, Trusted Types) used to pop the
+  last `removed` entry unconditionally, which could consume an unrelated
+  subtree record and let that detached subtree keep a live handler; the pop is
+  now tied to the one path that owns a record (the `SANITIZE_NAMED_PROPS`
+  remove-and-recreate). Fixed in 3.4.15.
+- **Fragment input with shadow hosts.** When the input is a `DocumentFragment`,
+  appending it into the working body empties the fragment; the attached-shadow
+  traversal must therefore start from the body, not from the (now empty)
+  fragment, or a child host's shadow root is never inspected. Fixed in 3.4.15
+  (reproduces only in engines with clonable shadow roots).
+- **Clobber-safe reads everywhere on the path**, including `ownerDocument`
+  ([§11](#11-dom-clobbering-markup-changes-object-lookups)).
+
+One caveat is irreducible: DOMPurify cannot undo an engine mutation that fired
+*before* `sanitize()` was called. Sanitize an attacker-controlled tree before it
+is connected to the live document, not after.
 
 **Defensive invariant:** classify nodes by DOM capability and safe accessors, not
-by same-realm constructors. Walk attached shadow roots and reject disallowed root
-nodes such as `script` or `iframe`.
+by same-realm constructors. Walk attached shadow roots (also for fragment
+input), reject disallowed or clobbered root nodes, and neutralize before every
+throw so a rejected live tree is never handed back armed.
 
 ---
 
@@ -753,7 +832,7 @@ Two related pitfalls:
 - **Return mode:** scrubbing that only runs on the final serialized string can
   miss `RETURN_DOM`, `RETURN_DOM_FRAGMENT`, or `IN_PLACE` flows.
 - **The expression regexes themselves:** an over-narrow template-literal pattern
-  was itself a bypass —
+  was itself a bypass - 
   [CVE-2025-26791](https://nvd.nist.gov/vuln/detail/CVE-2025-26791) (incorrect
   `${ ... }` handling under `SAFE_FOR_TEMPLATES`, fixed in 3.2.4).
 
@@ -824,7 +903,7 @@ const clean = DOMPurify.sanitize('<x-x autofocus tabindex=0 onfocus=alert(1)>');
 
 This is not hypothetical. It is essentially
 [CVE-2026-41238](https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp):
-in 3.0.1–3.3.3, a `|| {}` fallback in the config parser inherited from
+in 3.0.1-3.3.3, a `|| {}` fallback in the config parser inherited from
 `Object.prototype`, so a prior PP gadget that set `tagNameCheck`/
 `attributeNameCheck` on `Object.prototype` made DOMPurify admit arbitrary custom
 elements with event handlers under the **default** configuration (fixed in 3.4.0
@@ -833,9 +912,9 @@ by initializing prototype-free). 3.0.0 and 2.x were unaffected because they used
 
 Related prototype-pollution classes in DOMPurify's history:
 
-- [CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801) — PP used to
+- [CVE-2024-45801](https://nvd.nist.gov/vuln/detail/CVE-2024-45801) - PP used to
   weaken the (then-present) nesting depth check ([§7](#7-nesting-based-mxss-mutation-chains-after-flattening-and-repair)).
-- [GHSA-cj63-jhhr-wcxv](https://github.com/advisories/GHSA-cj63-jhhr-wcxv) —
+- [GHSA-cj63-jhhr-wcxv](https://github.com/advisories/GHSA-cj63-jhhr-wcxv) - 
   `USE_PROFILES` `Array.prototype` pollution (fixed in 3.3.2). The array side of
   the chain matters too.
 
@@ -961,12 +1040,12 @@ The execution chain is the important part:
 2. DOMPurify walks the tree and sanitizes that clone, and removes
    `selected=javascript:1` from the original `<option>` (a normal step).
 3. **After** the walk, the engine refreshes the `<selectedcontent>` clone from
-   the original option subtree — which still contains `<img src=x onerror=…>`.
+   the original option subtree - which still contains `<img src=x onerror=…>`.
 4. The refreshed clone lands in a subtree DOMPurify already visited, and is never
    re-inspected.
 
 So the danger is not the `selected=javascript:1` attribute (which is removed and
-is largely a red herring) — it is the **post-walk re-clone** of the option's
+is largely a red herring) - it is the **post-walk re-clone** of the option's
 content. This is a general lesson: any element that clones, projects, hydrates,
 imports, or lazily populates content must either be forbidden by default or be
 followed by a second inspection after the engine settles.
@@ -981,18 +1060,18 @@ followed by a second inspection after the engine settles.
 A newer member of a similar class as above arrives with
 [declarative partial updates](https://github.com/WICG/declarative-partial-updates)
 (shipping in Chromium-based browsers around Chrome 150). A `<template for="…">`
-does not render in place: on connection/stream — *after* a parse-time sanitizer
-has finished — the engine **teleports** the template's content into a
+does not render in place: on connection/stream - *after* a parse-time sanitizer
+has finished - the engine **teleports** the template's content into a
 pre-existing element chosen by id or by a `<?…?>` processing-instruction marker,
 optionally deleting a range of existing nodes. A `patchsrc` attribute fetches
 remote markup and applies it the same way (treated as script-loading for CSP).
 
-Why this defeats a parse-time sanitizer is structural, not a parsing quirk:
-DOMPurify walks a *detached* fragment, but the patch fires later against the
-*live* tree, moving already-walked content into a context the walk never saw. It
-is the selectedcontent lesson again — mutation after the walk — with the added
-twist that the destination can be a **foreign-content** node, which turns it into
-a namespace-confusion mXSS delivery vehicle (cf.
+Why this *could* defeat a parse-time sanitizer is structural, not a parsing
+quirk: if the patch fires against the *live* tree after the walk, it moves
+already-walked content into a context the walk never saw. It is the
+selectedcontent lesson again (mutation after the walk) with the added twist
+that the destination can be a **foreign-content** node, which turns it into a
+namespace-confusion mXSS delivery vehicle (cf.
 [§3](#3-namespace-confusion-html-svg-and-mathml-do-not-parse-the-same),
 [§4](#4-integration-points-foreign-content-can-re-enter-html),
 [§5](#5-rawtext-and-rcdata-breakouts)):
@@ -1006,18 +1085,27 @@ a namespace-confusion mXSS delivery vehicle (cf.
 the SVG marker and round-tripping through serialize/reparse shifts the `<style>`
 content model so the `<img onerror>` breaks out as live HTML.
 
-DOMPurify closes the delivery mechanism at the attribute layer: `for` is kept
-only on `<label>`/`<output>` and dropped everywhere else (notably
-`<template for>`), and `patchsrc` is dropped outright — both gated on
-`SAFE_FOR_XML` (default-on). The processing-instruction range markers are
-already removed by `_isUnsafeNode`. So a patch directive cannot survive into the
-output under the default configuration, and a kept `<template>` cannot be wired
-to a target. Turning `SAFE_FOR_XML` off, or re-adding these attributes from a
-hook that runs *after* validation, re-opens the vector — and, per the
-selectedcontent lesson, re-verify against the shipping engine on each release.
+Empirically (Chrome 150, verified with the probe pages in `test/`), the
+shipping engine does *not* expand patches after sanitization: on the string
+path the expansion fires during `sanitize()`'s own parse, so the walk sees and
+sanitizes the fully materialized tree, teleports into MathML/SVG integration
+points included; on the `IN_PLACE` path it fires on connection, before the
+walk. So DOMPurify is not blind to the patch today. The attribute-layer removal
+is therefore defense-in-depth rather than the sole barrier: `for` is kept only
+on `<label>`/`<output>` and dropped everywhere else (notably `<template for>`),
+`patchsrc` is dropped outright, both gated on `SAFE_FOR_XML` (default-on), and
+processing-instruction range markers are removed by `_isUnsafeNode`. On the
+`IN_PLACE` path the same linkage is additionally severed across the whole tree
+in a pre-pass before the walk begins
+([§12](#12-cross-realm-dom-input-and-in_place)). That way live linkage cannot
+survive into the output and re-expand in the caller's context, and behaviour
+stays deterministic if a future engine defers expansion. Turning `SAFE_FOR_XML`
+off, or re-adding these attributes from a hook that runs *after* validation,
+re-opens the vector - and, per the selectedcontent lesson, re-verify against the
+shipping engine on each release.
 
 **Defensive invariant:** treat post-sanitize *content relocation* the same as
-post-sanitize *content cloning* — the attributes that wire an element to a
+post-sanitize *content cloning* - the attributes that wire an element to a
 deferred DOM mutation (`for` off `<label>`/`<output>`, `patchsrc`, PI range
 markers) must not survive sanitization, because the sanitizer cannot follow
 where the content lands.
@@ -1034,7 +1122,7 @@ bypasses even when the sanitizer's own logic is correct.
 This matters because server-side parsing can differ from browser parsing.
 `noscript` is a common example: with scripting disabled (the usual server-side
 case), its contents parse as HTML rather than inert text. Form-based DOM
-clobbering of built-ins is the opposite case — it reproduces in browsers but
+clobbering of built-ins is the opposite case - it reproduces in browsers but
 **not** under jsdom ([§11](#11-dom-clobbering-markup-changes-object-lookups)).
 
 ```text
@@ -1085,9 +1173,129 @@ General review questions:
 8. Does it rely on a framework-specific assumption?
 9. Does it disable lexical guards that compensate for DOM parser information loss?
 10. Does it allow an element the engine mutates, clones, or teleports *after* sanitization (e.g. `template` + declarative partial updates, `selectedcontent`)?
+11. Does it pass DOM-node input from a different document context (XML/XHTML parse, `importNode`, `setAttributeNS`) or a live, already-connected tree?
+12. Does it rely on an `afterSanitize*` hook as a security policy, or on a hook that detaches nodes?
 
 **Rule:** secure defaults are the product. Configuration is where many
 application-specific bypasses are born.
+
+---
+
+## 22. Mixed document contexts: DOM-node input from XML/XHTML and the DOM API
+
+`sanitize()` accepts a DOM node, not only a string. On the string path DOMPurify
+controls the parser, so every tree it walks is one the HTML parser can build.
+On the node path the caller controls the tree, and two families of trees exist
+that the HTML parser can *never* produce but the DOM API and an XML/XHTML parse
+can. Both were closed in 3.4.14 and 3.4.15 (proactive hardening, no advisory).
+
+**Case-preserved attribute names.** The HTML parser ASCII-lowercases attribute
+names, so `ONERROR` in a string arrives as `onerror`. `setAttributeNS(null,
+'ONERROR', …)` does not lowercase, and neither does an XHTML parse imported via
+`importNode()`. DOMPurify's policy check lowercases the name and correctly
+rejects it - but the removal was name-based, and `removeAttribute('ONERROR')`
+lowercases only its *lookup key*, never the stored qualified name, so it found
+nothing and the attribute survived. Reinserted via `innerHTML` it lowercases
+into a live handler.
+
+```js
+const img = document.createElement('img');
+img.setAttribute('src', 'x');
+img.setAttributeNS(null, 'ONERROR', 'alert(1)'); // no XML needed
+DOMPurify.sanitize(img.parentNode || img);
+
+// or:
+new DOMParser().parseFromString(
+  '<img xmlns="http://www.w3.org/1999/xhtml" src="x" ONERROR="alert(1)"/>',
+  'application/xhtml+xml'
+).documentElement;
+```
+
+Fix: remove the exact `Attr` node (`removeAttributeNode`, which is case- and
+namespace-exact) through the cached `Element.prototype` reference, and treat a
+form that shadows `removeAttributeNode`/`getAttributeNode` as clobbered
+([§11](#11-dom-clobbering-markup-changes-object-lookups)).
+
+**Literal-text elements with impossible children.** The fragment serializer
+emits the text children of `style`, `script`, `xmp`, `iframe`, `noembed`,
+`noframes`, `plaintext` and `noscript` unescaped. Two node-built shapes ride on
+that:
+
+```js
+// (a) an element child as a "shield", then a text sibling carrying the end tag
+const el = document.createElement('style');
+el.appendChild(document.createElement('b'));
+el.appendChild(document.createTextNode('</style><img src=x onerror=alert(1)>'));
+
+// (b) text-only content that already carries the element's OWN end tag
+const el2 = document.createElement('xmp');
+el2.appendChild(document.createTextNode('</xmp><img src=x onerror=alert(1)>'));
+```
+
+Shape (a) slipped the generic markup probe because that probe self-disables
+once there is an element child, and the dedicated guard covered `style` only.
+Shape (b) is caught on the HTML path by the `innerHTML`-based probes, but an
+XML/XHTML working document serializes `innerHTML` with `<` escaped, which
+silently blinds them. Both shapes are now checked against `textContent` (the
+raw-serialized form for these elements), for the whole literal-text set, with a
+per-element end-tag matcher: on reparse only an element's *own* end tag
+terminates its raw content, and the lookahead requires a tag-name terminator so
+`</styles` is not mistaken for `</style`. `style` is allowed by default, so
+shape (a) needed no configuration at all; the others need the tag allow-listed.
+
+**Defensive invariant:** DOM-node input must be sanitized for the tree it *is*,
+not for the tree an HTML parse of its serialization would have produced. Remove
+attributes by node, not by name; treat literal-text elements whose serialization
+can re-open markup as unsafe; and never let the probe depend on a serialization
+(`innerHTML`) whose escaping differs between document types.
+
+---
+
+## 23. Hook lifecycle: detached nodes, kept custom elements, and allow-list leaks
+
+Hooks are part of the trust boundary: a hook that runs at the wrong point, or
+not at all, turns an application's own security policy into a gap.
+
+**Hook-detached nodes.** A long-standing user pattern removes the current node
+from inside `beforeSanitizeElements` / `uponSanitizeElement` (issue #469,
+draw.io-style `foreignObject` filtering). Two hazards followed. First, the
+subsequent unsafe-node and namespace checks would call `_forceRemove` on a
+parentless node and hit the fail-closed throw that exists for nodes DOMPurify
+wants gone but *cannot* detach - the opposite case. Since 3.4.12 a node that is
+not the walk root and has no parent (read through the cached getter) is
+treated as removed and skipped. Second, on the `IN_PLACE` path a hook-detached
+subtree is not in `DOMPurify.removed`, so the post-walk neutralization pass
+never reached it, yet an `<img onload>` that began loading when the caller
+built the live tree still fires in page scope after `sanitize()` returns. Since
+3.4.13 the detached subtree is neutralized inline at the point of detection.
+
+**Kept custom elements skipped `afterSanitizeElements`.** An element admitted by
+`CUSTOM_ELEMENT_HANDLING.tagNameCheck` exited the element pipeline early and
+never reached `afterSanitizeElements`. An application using that hook as a
+policy layer ("strip attribute X from every surviving element") saw X removed
+from normal elements and preserved on custom elements; when the custom element
+later re-injects the value into an HTML sink, that is a second-order XSS gadget
+([GHSA-c2j3-45gr-mqc4](https://github.com/cure53/DOMPurify/security/advisories/GHSA-c2j3-45gr-mqc4),
+reported by @Rikuxx0, fixed in 3.4.12). The hook now runs for kept custom
+elements exactly as for allow-listed ones; the deliberately skipped namespace
+and fallback-tag *removal* checks stay skipped, since they are removal
+decisions, not the hook contract.
+
+**Allow-list mutation leaking across calls.** `uponSanitize*` hooks receive
+`allowedTags` / `allowedAttributes`. Writing to those objects mutated a shared
+binding - first the per-instance defaults
+([GHSA-76mc-f452-cxcm](https://github.com/cure53/DOMPurify/security/advisories/GHSA-76mc-f452-cxcm),
+fixed in 3.4.7), then the binding captured by `setConfig()`, which the 3.4.7
+clone-guard did not cover
+([GHSA-cmwh-pvxp-8882](https://github.com/cure53/DOMPurify/security/advisories/GHSA-cmwh-pvxp-8882),
+fixed in 3.4.11), then a timing gap where a hook installed lazily from inside
+`beforeSanitizeElements` was seen after the pre-walk guard had already sampled
+the hook arrays (fixed in 3.4.13). The allow-list is now forked off any shared
+binding immediately before it is exposed to a hook, idempotently per call.
+
+**Defensive invariant:** every surviving element takes the same hook path;
+nodes a hook detaches are treated as removed *and* neutralized when live; and
+nothing a hook can reach is shared across calls.
 
 ---
 
@@ -1157,20 +1365,33 @@ Test these invariants:
 4. **No namespace surprise** after serialization and reparsing.
 5. **No template expressions** after text-node merging.
 6. **No clobbering names** when named-property isolation is expected (test
-   in-browser — jsdom cannot reproduce form clobbering, [§11](#11-dom-clobbering-markup-changes-object-lookups)/[§20](#20-server-side-doms-jsdom-is-part-of-the-tcb)).
+   in-browser - jsdom cannot reproduce form clobbering, [§11](#11-dom-clobbering-markup-changes-object-lookups)/[§20](#20-server-side-doms-jsdom-is-part-of-the-tcb)).
 7. **No prototype-pollution downgrade** when `Object.prototype` is polluted.
 8. **No deferred clone resurrection** after engine features settle.
 9. **No depth-limit flattening bypass** at implementation thresholds such as 512
    and at deliberately oversized inputs such as 8192 nested nodes.
 10. **No rawtext/RCDATA attribute breakout** through values containing
     parser-control syntax.
-11. **No timeout or stack blow-up** on adversarial nesting.
+11. **No timeout or stack blow-up** on adversarial nesting, including
+    `KEEP_CONTENT` hoisting of nested disallowed elements.
+12. **No case-preserved attribute survival** on DOM-node input built with
+    `setAttributeNS` or imported from an XHTML parse
+    ([§22](#22-mixed-document-contexts-dom-node-input-from-xmlxhtml-and-the-dom-api)).
+13. **No literal-text breakout** from a node-built `style`/`xmp`/`iframe`/… that
+    carries an element child or its own end tag.
+14. **Uniform hook lifecycle**: `afterSanitizeElements` fires for kept custom
+    elements; a node detached by a hook is gone from the output and, in
+    `IN_PLACE`, from the live tree's armed state
+    ([§23](#23-hook-lifecycle-detached-nodes-kept-custom-elements-and-allow-list-leaks)).
+15. **Fail closed on `IN_PLACE` throws**: a forbidden or clobbered root, or an
+    exception mid-walk, must leave no non-allow-listed attribute in the live
+    subtree ([§12](#12-cross-realm-dom-input-and-in_place)).
 
 ---
 
 ## Status: known bypasses against the current release
 
-As of DOMPurify 3.4.9, every attack class catalogued on this page has a
+As of DOMPurify 3.4.15, every attack class catalogued on this page has a
 corresponding defense in the shipped code, and the representative vectors for
 each class are neutralized. This was checked empirically, not asserted from
 memory: the vectors below (and the prototype-pollution variants, run with
@@ -1200,9 +1421,26 @@ The classes and their current defenses:
 - URI scheme confusion (section 17) is closed by the allow-list URI test after
   whitespace and control-character stripping.
 - Engine-deferred mutation via `selectedcontent` (section 18, CVE-2026-47423)
-  is closed by forbidding the element unless explicitly opted in.
+  is closed by forbidding the element unless explicitly opted in; declarative
+  partial updates (section 19) are closed by stripping the patch linkage in the
+  attribute layer and, for `IN_PLACE`, in a pre-walk sweep.
+- Cross-realm and `IN_PLACE` input (section 12) is closed by the fail-closed
+  neutralize-before-throw contract, the removal-record bookkeeping fix, and the
+  fragment shadow-root traversal fix (3.4.12-3.4.15).
+- Mixed document contexts on DOM-node input (section 22) are closed by
+  exact-`Attr`-node removal through cached prototype references and the
+  `textContent`-based literal-text guard over the full literal-text element set
+  (3.4.14, 3.4.15).
+- Hook-lifecycle gaps (section 23) are closed by treating hook-detached nodes as
+  removed and neutralizing them when live, running `afterSanitizeElements` for
+  kept custom elements (GHSA-c2j3-45gr-mqc4), and forking hook-visible
+  allow-lists off every shared binding (GHSA-76mc-f452-cxcm,
+  GHSA-cmwh-pvxp-8882).
 
-**Important caveat on how this was verified.** The empirical run used jsdom.
+**Important caveat on how this was verified.** The empirical run used jsdom
+(the regression tests for sections 22 and 23 build their trees with the DOM API
+precisely so they run identically under jsdom and the three browser engines;
+the shadow-root and form-clobbering cases are browser-only).
 jsdom's parser is not a browser parser, and several of these classes -
 mutation XSS and namespace confusion above all - depend on real-browser parser
 behavior that jsdom does not reproduce. A clean jsdom result is necessary but
