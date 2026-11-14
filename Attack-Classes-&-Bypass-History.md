@@ -788,6 +788,13 @@ One caveat is irreducible: DOMPurify cannot undo an engine mutation that fired
 *before* `sanitize()` was called. Sanitize an attacker-controlled tree before it
 is connected to the live document, not after.
 
+A second one is a platform boundary: a **closed shadow root** cannot be reached
+by any script. If the caller parsed attacker markup with `setHTMLUnsafe()` or
+`parseHTMLUnsafe()`, a `<template shadowrootmode="closed">` becomes a closed
+root whose content DOMPurify never sees. With `IN_PLACE` it stays as it is; with
+`shadowrootclonable` it is also copied into `RETURN_DOM` and
+`RETURN_DOM_FRAGMENT` results. String output never contains shadow roots.
+
 **Defensive invariant:** classify nodes by DOM capability and safe accessors, not
 by same-realm constructors. Walk attached shadow roots (also for fragment
 input), reject disallowed or clobbered root nodes, and neutralize before every
@@ -835,6 +842,12 @@ Two related pitfalls:
   was itself a bypass - 
   [CVE-2025-26791](https://nvd.nist.gov/vuln/detail/CVE-2025-26791) (incorrect
   `${ ... }` handling under `SAFE_FOR_TEMPLATES`, fixed in 3.2.4).
+- **Scrubbing markup instead of the tree:** the string path used to run the
+  expression regexes over the serialized markup. Their greedy match cut through
+  tags, the orphaned end tags vanished on reparse, and the text around them
+  joined into a new expression. The final scrub now works on the text nodes
+  and serializes afterwards (#1716, reported by
+  [e1abrador](https://github.com/e1abrador)).
 
 **Defensive invariant:** template scrubbing must happen after node removal and
 text-node merging for every return path: string, DOM, fragment, and in-place.
