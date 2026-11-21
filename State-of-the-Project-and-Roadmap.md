@@ -4,7 +4,8 @@ A birds-eye assessment of where DOMPurify stands across every dimension that
 matters for a security-critical, very widely deployed sanitizer, followed by a
 near/mid/long-term roadmap. Written at v3.4.9, just after the legacy-browser
 testing and the local code-coverage tooling landed; updated after the
-post-3.4.9 code-quality refactor run (#1473-#1475) and the CI matrix fix.
+post-3.4.9 code-quality refactor run (#1473-#1475) and the CI matrix fix, and
+again after the November 2026 CI/CD review.
 
 ## Part 1 - Aspect-by-aspect assessment
 
@@ -16,7 +17,7 @@ post-3.4.9 code-quality refactor run (#1473-#1475) and the CI matrix fix.
 | 4 | Environment and browser test breadth | Excel | jsdom (Node 20-26), Playwright 3 engines x 3 OS, and now older-engine snapshots |
 | 5 | Packaging, modules, and types | Excel | CJS + ESM + UMD, dual typings, exports map, cross-module consumption harness |
 | 6 | Governance and disclosure | Excel | SECURITY.md, bug bounty, PGP, CoC, CODEOWNERS, templates, dependabot |
-| 7 | CI/CD pipeline | Excel | Skip-mirroring and required-checks correct; browser-suite-once-per-PR redundancy closed |
+| 7 | CI/CD pipeline | Excel | One always-on workflow with a single required `CI` gate; release build split from the privileged attest job |
 | 8 | Documentation | Solid | Strong README + wiki; some updates drafted-not-published; no generated API reference |
 | 9 | API/config design and Trusted Types | Solid | Mature surface incl. RETURN_TRUSTED_TYPE; large config = power and foot-guns |
 | 10 | Code-coverage visibility | Done | Local `npm run coverage` (istanbul); per-config-path line/branch report, ~91% / 86.5% stmt/branch in jsdom |
@@ -43,7 +44,7 @@ projects of this reach do a fraction of this.
 dependency tree is a feature in itself: nothing to audit, nothing to get
 compromised upstream.
 
-**Test breadth.** jsdom across five Node versions, real-browser coverage on
+**Test breadth.** jsdom across four Node versions, real-browser coverage on
 three engines and three OSes, a fuzzer, and now a Playwright-only older-engine
 matrix. The new legacy coverage is strategically well-timed (see roadmap).
 
@@ -121,6 +122,13 @@ insurance and does not require automating publish.
   version in the `install` matrix (the same one browser-matrix uses), jsdom on
   all of them. 12 redundant browser suite runs dropped per PR, per-engine
   coverage unchanged, check names stable.
+- Done: the November 2026 CI/CD review - the paths-ignore workflow and its
+  no-op twin became one always-on workflow with a single required `CI` gate;
+  browsers run in their own job (Linux on pull requests, three OSes on push);
+  lint, type checks and a short fuzz run once per run instead of per Node
+  version; the SLSA build no longer holds write or OIDC permissions and fails
+  if the tagged `dist/` does not match a clean build; Sigstore signing and
+  provenance cover the same four bundles; end-of-life Node 25 dropped.
 - Done: a code-quality refactor pass (#1473-#1475): public types extracted to
   `src/types.ts` with a byte-identical runtime rebuild, duplicated defaults and
   dead branches removed, the three big sanitizer functions decomposed (src now
