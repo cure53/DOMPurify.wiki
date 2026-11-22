@@ -129,6 +129,13 @@ insurance and does not require automating publish.
   version; the SLSA build no longer holds write or OIDC permissions and fails
   if the tagged `dist/` does not match a clean build; Sigstore signing and
   provenance cover the same four bundles; end-of-life Node 25 dropped.
+- Done: the November 2026 feature audit for 3.5.0 - `IN_PLACE`,
+  `SAFE_FOR_TEMPLATES`, `CUSTOM_ELEMENT_HANDLING`, hooks and DOM-node input
+  were each checked against their documented contract with seeded property
+  tests. Result: the default string path held; fixes for the `IN_PLACE`
+  fail-closed handling, DOM-built trees, the custom element namespace check,
+  a hook crash and nested `sanitize()` calls; `SAFE_FOR_TEMPLATES` is now
+  documented as best effort for DOM-node input.
 - Done: a code-quality refactor pass (#1473-#1475): public types extracted to
   `src/types.ts` with a byte-identical runtime rebuild, duplicated defaults and
   dead branches removed, the three big sanitizer functions decomposed (src now
