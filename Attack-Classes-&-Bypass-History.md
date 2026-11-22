@@ -849,8 +849,22 @@ Two related pitfalls:
   and serializes afterwards (#1716, reported by
   [e1abrador](https://github.com/e1abrador)).
 
+- **Trees the parser did not build:** a node passed in directly can hold
+  shapes that only show their effect on the next parse. Found in the November
+  2026 audit and fixed in 3.5.0: entity-encoded braces in a `<style>` nested in
+  a `<textarea>` or `<title>` (decoded when the outer element is read as text),
+  text hidden in the children of a void element (seen by the scrubber, dropped
+  by the serializer, so its neighbours join), NUL characters between two braces
+  (dropped by the parser), and comments that end early. One shape is known and
+  not fixed: table markup nested so that the parser closes a caption early and
+  moves the following text in front of the table. Emulating every such move is
+  not feasible, so for DOM-node input and `IN_PLACE` the mode is documented as
+  best effort.
+
 **Defensive invariant:** template scrubbing must happen after node removal and
 text-node merging for every return path: string, DOM, fragment, and in-place.
+For string input the three ways a reparse can change which text is adjacent
+(dropped tags, foster parenting, dropped NUL) are each covered.
 
 ---
 
